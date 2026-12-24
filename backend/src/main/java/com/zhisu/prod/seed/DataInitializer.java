@@ -59,6 +59,7 @@ public class DataInitializer implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         if (userMapper.selectCount(null) > 0) {
+            ensureEmployeeUser();
             log.info("Seed skipped: database already initialized");
             return;
         }
@@ -83,6 +84,13 @@ public class DataInitializer implements ApplicationRunner {
         addUser("zhangwei", "张伟", "SUPERVISOR", "生产部");
         addUser("liumeiling", "刘美玲", "STAT", "生产部");
         addUser("admin", "系统管理员", "ADMIN", "信息部");
+        ensureEmployeeUser();
+    }
+
+    private void ensureEmployeeUser() {
+        if (userMapper.selectCount(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, "chenqi")) > 0) return;
+        addUser("chenqi", "陈启", "EMPLOYEE", "注塑车间");
+        log.info("Employee demo account created: chenqi / 123456");
     }
 
     private void addUser(String username, String displayName, String role, String department) {

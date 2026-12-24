@@ -3,7 +3,7 @@ import { Drawer, message } from 'antd';
 import {
   AppstoreOutlined, ScheduleOutlined, ProjectOutlined, BarChartOutlined,
   FormOutlined, CalendarOutlined, ProfileOutlined, DatabaseOutlined,
-  LogoutOutlined, RightOutlined, CloseOutlined, SyncOutlined, MenuOutlined, SettingOutlined,
+  LogoutOutlined, RightOutlined, CloseOutlined, SyncOutlined, MenuOutlined, SettingOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../auth';
@@ -20,6 +20,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/orders': '工单管理',
   '/archives': '基础档案',
   '/admin': '系统管理',
+  '/employee': '注塑报工',
 };
 
 type NavItem = { key: string; label: string; icon: React.ReactNode; roles?: string[] };
@@ -71,7 +72,10 @@ export default function MobileShell() {
     }, 480);
   };
 
-  const allItems: NavItem[] = [
+  const isEmployee = user?.role === 'EMPLOYEE';
+  const allItems: NavItem[] = isEmployee
+    ? [{ key: '/employee', label: '注塑报工', icon: <FormOutlined /> }]
+    : [
     { key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> },
     { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> },
     { key: '/worklogs', label: '报工记录', icon: <FormOutlined />, roles: ['STAT', 'ADMIN'] },
@@ -88,6 +92,12 @@ export default function MobileShell() {
   );
 
   const tabs = useMemo(() => {
+    if (isEmployee) {
+      return [
+        { key: '/employee', label: '注塑报工', icon: <FormOutlined /> },
+        { key: '__more', label: '我的', icon: <UserOutlined /> },
+      ];
+    }
     const has = (k: string) => allowedItems.some((it) => it.key === k);
     const result: { key: string; label: string; icon: React.ReactNode }[] = [
       { key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> },
@@ -103,7 +113,7 @@ export default function MobileShell() {
     }
     result.push({ key: '__more', label: '更多', icon: <MenuOutlined /> });
     return result.slice(0, 5);
-  }, [allowedItems, hasRole]);
+  }, [allowedItems, hasRole, isEmployee]);
 
   const title = PAGE_TITLES[location.pathname] || '生产计划';
   const activeKey = tabs.some((t) => t.key === location.pathname) ? location.pathname : '__more';

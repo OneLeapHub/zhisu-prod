@@ -24,6 +24,7 @@ import MobileAttendance from './mobile/MobileAttendance';
 import MobileOrders from './mobile/MobileOrders';
 import MobileArchives from './mobile/MobileArchives';
 import MobileAdmin from './mobile/MobileAdmin';
+import MobileEmployee from './mobile/MobileEmployee';
 import './theme-modern.css';
 
 function RequireAuth({ children }: { children: React.ReactElement }) {
@@ -48,6 +49,13 @@ function RoleGuard({ roles, children }: { roles: string[]; children: React.React
   return children;
 }
 
+function DashboardRoute() {
+  const { hasRole } = useAuth();
+  const isMobile = useIsMobile();
+  if (hasRole('EMPLOYEE')) return <MobileEmployee />;
+  return isMobile ? <MobileDashboard /> : <DashboardPage />;
+}
+
 export default function AppRoutes() {
   const isMobile = useIsMobile();
   return (
@@ -61,7 +69,8 @@ export default function AppRoutes() {
         }
       >
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={isMobile ? <MobileDashboard /> : <DashboardPage />} />
+        <Route path="/dashboard" element={<DashboardRoute />} />
+        <Route path="/employee" element={<RoleGuard roles={['EMPLOYEE', 'ADMIN']}><MobileEmployee /></RoleGuard>} />
         <Route path="/plans" element={isMobile ? <MobilePlans /> : <PlansPage />} />
         <Route path="/planning" element={<RoleGuard roles={['SUPERVISOR', 'ADMIN']}>{isMobile ? <MobilePlanning /> : <PlanningPage />}</RoleGuard>} />
         <Route path="/reports" element={isMobile ? <MobileReports /> : <ReportsPage />} />

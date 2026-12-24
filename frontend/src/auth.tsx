@@ -61,4 +61,5 @@ export const ROLE_LABEL: Record<string, string> = {
   SUPERVISOR: '车间主管',
   STAT: '车间统计',
   ADMIN: '系统管理员',
+  EMPLOYEE: '车间员工',
 };

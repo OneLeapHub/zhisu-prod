@@ -8,7 +8,7 @@ import type { LoginResult } from '../types';
 import { useIsMobile } from '../mobile/useIsMobile';
 
 export default function LoginPage() {
-  const { login, token } = useAuth();
+  const { login, token, user } = useAuth();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const [form] = Form.useForm();
@@ -16,13 +16,21 @@ export default function LoginPage() {
   const [feishuLoading, setFeishuLoading] = useState(false);
 
   React.useEffect(() => {
-    if (token) navigate(isMobile ? '/plans' : '/dashboard', { replace: true });
-  }, [token, navigate, isMobile]);
+    if (token) {
+      const target = user?.role === 'EMPLOYEE' ? '/employee'
+        : user?.role === 'STAT' ? '/reports'
+          : (isMobile ? '/plans' : '/dashboard');
+      navigate(target, { replace: true });
+    }
+  }, [token, navigate, isMobile, user]);
 
   const afterLogin = (result: LoginResult) => {
     login(result);
     message.success(`欢迎回来，${result.user.displayName}`);
-    navigate(result.user.role === 'STAT' ? '/reports' : (isMobile ? '/plans' : '/dashboard'), { replace: true });
+    const target = result.user.role === 'EMPLOYEE' ? '/employee'
+      : result.user.role === 'STAT' ? '/reports'
+        : (isMobile ? '/plans' : '/dashboard');
+    navigate(target, { replace: true });
   };
 
   const onFinish = async (values: { username: string; password: string }) => {
@@ -110,6 +118,9 @@ export default function LoginPage() {
               </Button>
               <Button size="small" onClick={() => form.setFieldsValue({ username: 'liumeiling', password: '123456' })}>
                 刘美玲 <Tag color="green" style={{ marginInlineStart: 4 }}>车间统计</Tag>
+              </Button>
+              <Button size="small" onClick={() => form.setFieldsValue({ username: 'chenqi', password: '123456' })}>
+                陈启 <Tag color="purple" style={{ marginInlineStart: 4 }}>车间员工</Tag>
               </Button>
             </Space>
           </div>

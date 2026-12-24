@@ -45,7 +45,10 @@ function DesktopLayout() {
   }, [location.pathname]);
 
   const canStat = hasRole('STAT', 'ADMIN');
-  const menuItems: any[] = [
+  const isEmployee = hasRole('EMPLOYEE');
+  const menuItems: any[] = isEmployee ? [
+    { key: '/employee', icon: <FormOutlined />, label: '注塑报工' },
+  ] : [
     { key: '/dashboard', icon: <DashboardOutlined />, label: '工作台' },
     canStat
       ? {

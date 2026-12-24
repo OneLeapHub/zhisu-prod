@@ -8,7 +8,7 @@ import {
   SearchOutlined, TeamOutlined, SafetyCertificateOutlined, SettingOutlined,
   FileSearchOutlined, SyncOutlined, CalendarOutlined, DatabaseOutlined,
   CheckCircleFilled, MinusCircleOutlined, CrownOutlined, ToolOutlined,
-  ApiOutlined, LinkOutlined, CloudDownloadOutlined,
+  ApiOutlined, LinkOutlined, CloudDownloadOutlined, UserOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
@@ -100,6 +100,13 @@ const ROLE_CARDS = [
     perms: ['工作台', '生产报表', '报工记录', '考勤管理', '工单管理', '生产计划', '基础档案'],
   },
   {
+    role: 'EMPLOYEE',
+    title: '车间员工',
+    icon: <UserOutlined />,
+    desc: '移动端进行注塑报工，支持物料标签扫码、物料照片上传、次品与异常登记，可保存草稿或提交。',
+    perms: ['注塑报工', '保存草稿', '提交报工', '查看本人报工记录'],
+  },
+  {
     role: 'ADMIN',
     title: '系统管理员',
     icon: <SafetyCertificateOutlined />,
@@ -109,15 +116,16 @@ const ROLE_CARDS = [
 ];
 
 const PERMISSION_MATRIX = [
-  { module: '工作台', SUPERVISOR: true, STAT: true, ADMIN: true },
-  { module: '生产报表', SUPERVISOR: true, STAT: true, ADMIN: true },
-  { module: '报工记录', SUPERVISOR: false, STAT: true, ADMIN: true },
-  { module: '考勤管理', SUPERVISOR: false, STAT: true, ADMIN: true },
-  { module: '工单管理', SUPERVISOR: false, STAT: true, ADMIN: true },
-  { module: '生产计划', SUPERVISOR: true, STAT: true, ADMIN: true },
-  { module: '排产编制', SUPERVISOR: true, STAT: false, ADMIN: true },
-  { module: '基础档案', SUPERVISOR: true, STAT: true, ADMIN: true },
-  { module: '系统管理', SUPERVISOR: false, STAT: false, ADMIN: true },
+  { module: '工作台', SUPERVISOR: true, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '注塑报工（员工端）', SUPERVISOR: false, STAT: false, ADMIN: true, EMPLOYEE: true },
+  { module: '生产报表', SUPERVISOR: true, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '报工记录', SUPERVISOR: false, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '考勤管理', SUPERVISOR: false, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '工单管理', SUPERVISOR: false, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '生产计划', SUPERVISOR: true, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '排产编制', SUPERVISOR: true, STAT: false, ADMIN: true, EMPLOYEE: false },
+  { module: '基础档案', SUPERVISOR: true, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '系统管理', SUPERVISOR: false, STAT: false, ADMIN: true, EMPLOYEE: false },
 ];
 
 const feishuCellText = (v: any): string => {
@@ -643,15 +651,17 @@ export default function AdminPage() {
                     <th>功能模块</th>
                     <th>车间主管</th>
                     <th>车间统计</th>
+                    <th>车间员工</th>
                     <th>系统管理员</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {PERMISSION_MATRIX.map((row) => (
+                  {PERMISSION_MATRIX.map((row: any) => (
                     <tr key={row.module}>
                       <td>{row.module}</td>
                       <td>{row.SUPERVISOR ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
                       <td>{row.STAT ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
+                      <td>{row.EMPLOYEE ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
                       <td>{row.ADMIN ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
                     </tr>
                   ))}
@@ -935,6 +945,7 @@ export default function AdminPage() {
               <Select options={[
                 { value: 'SUPERVISOR', label: '车间主管' },
                 { value: 'STAT', label: '车间统计' },
+                { value: 'EMPLOYEE', label: '车间员工' },
                 { value: 'ADMIN', label: '系统管理员' },
               ]} />
             </Form.Item>

@@ -49,7 +49,7 @@ public class AdminController {
     @Value("${app.feishu.app-secret:}")
     private String feishuAppSecret;
 
-    private static final Set<String> ROLES = Set.of("SUPERVISOR", "STAT", "ADMIN");
+    private static final Set<String> ROLES = Set.of("SUPERVISOR", "STAT", "ADMIN", "EMPLOYEE");
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     @Data
@@ -82,7 +82,7 @@ public class AdminController {
         result.put("totalUsers", total);
         result.put("activeUsers", active);
         Map<String, Long> roleCounts = new LinkedHashMap<>();
-        for (String role : new String[]{"SUPERVISOR", "STAT", "ADMIN"}) {
+        for (String role : new String[]{"SUPERVISOR", "STAT", "ADMIN", "EMPLOYEE"}) {
             roleCounts.put(role, userMapper.selectCount(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getRole, role)));
         }
         result.put("roleCounts", roleCounts);
@@ -321,6 +321,7 @@ public class AdminController {
             case "SUPERVISOR" -> "车间主管";
             case "STAT" -> "车间统计";
             case "ADMIN" -> "系统管理员";
+            case "EMPLOYEE" -> "车间员工";
             default -> role;
         };
     }

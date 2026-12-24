@@ -43,7 +43,7 @@ public class SecurityConfig {
                                 "/actuator/health", "/actuator/info", "/actuator/prometheus",
                                 "/", "/index.html", "/assets/**", "/favicon.ico", "/error",
                                 "/login", "/dashboard", "/plans", "/planning", "/reports",
-                                "/worklogs", "/attendance", "/orders", "/archives", "/admin").permitAll()
+                                "/worklogs", "/attendance", "/orders", "/archives", "/admin", "/employee").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeJson(res, 401, "未登录或登录已过期"))

@@ -547,6 +547,7 @@ export default function MobileAdmin() {
             <Select size="large" options={[
               { value: 'SUPERVISOR', label: '车间主管' },
               { value: 'STAT', label: '车间统计' },
+              { value: 'EMPLOYEE', label: '车间员工' },
               { value: 'ADMIN', label: '系统管理员' },
             ]} />
           </Form.Item>
