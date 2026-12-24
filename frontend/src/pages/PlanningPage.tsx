@@ -308,6 +308,7 @@ export default function PlanningPage() {
                         mold: r.mold,
                         process: r.process,
                         remark: r.remark,
+                        planRemark: r.remark,
                       });
                     }}
                   >
@@ -387,6 +388,7 @@ export default function PlanningPage() {
             <Descriptions.Item label="穴数">{detailWo.cavities ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="销售">{detailWo.sales || '—'}</Descriptions.Item>
             <Descriptions.Item label="备注">{detailWo.remark || '—'}</Descriptions.Item>
+            <Descriptions.Item label="计划备注">{detailWo.planRemark || '—'}</Descriptions.Item>
           </Descriptions>
         )}
       </Modal>
