@@ -1773,3 +1773,29 @@ body:has(.m-boot) {
   0% { background: #fff6df; box-shadow: 0 0 0 3px rgba(209,161,86,.45); }
   100% { background: #fffefb; box-shadow: 0 2px 8px rgba(49,42,26,.03); }
 }
+
+/* 手机端 · 是否开工按钮 */
+.m-start-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 84px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid #d8cdb8;
+  border-radius: 11px;
+  background: #fffdf8;
+  color: #625a4b;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: transform .12s ease, background .15s ease, box-shadow .15s ease;
+}
+.m-start-btn:active { transform: scale(.96); }
+.m-start-btn.on {
+  background: var(--m-primary);
+  border-color: var(--m-primary);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(44,79,142,.24);
+}

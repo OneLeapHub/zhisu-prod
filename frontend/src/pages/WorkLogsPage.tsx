@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { DatePicker, Button, Table, Tag, Space, Input, Select, Checkbox, message, Empty, Spin } from 'antd';
+import { DatePicker, Button, Table, Tag, Space, Input, Select, message, Empty, Spin } from 'antd';
 import { PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined, ReloadOutlined, ImportOutlined, DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
@@ -206,15 +206,21 @@ export default function WorkLogsPage() {
                 ),
               },
               {
-                title: '是否开工', width: 84, align: 'center',
+                title: '是否开工', width: 96, align: 'center',
                 render: (_: any, r: WorkLogRow, idx: number) => (
-                  <Checkbox
+                  <Button
+                    size="small"
+                    type={r.started ? 'primary' : 'default'}
                     disabled={!canEdit}
-                    checked={!!r.started}
-                    onChange={(e) => patch(idx, { started: e.target.checked, startTime: e.target.checked && !r.startTime ? dayjs().format('HH:mm') : r.startTime })}
+                    title={r.started ? '点击改为未开工' : '点击标记为已开工'}
+                    style={{ minWidth: 72 }}
+                    onClick={() => patch(idx, {
+                      started: !r.started,
+                      startTime: !r.started && !r.startTime ? dayjs().format('HH:mm') : r.startTime,
+                    })}
                   >
                     {r.started ? '已开工' : '未开工'}
-                  </Checkbox>
+                  </Button>
                 ),
               },
               {

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { DatePicker, Select, Input, Switch, Spin, message, Popconfirm } from 'antd';
+import { DatePicker, Select, Input, Spin, message, Popconfirm } from 'antd';
 import {
   LeftOutlined, RightOutlined, PlusOutlined, SaveOutlined, SyncOutlined,
-  ReloadOutlined, ImportOutlined, DeleteOutlined, CalendarOutlined, FormOutlined,
+  ReloadOutlined, ImportOutlined, DeleteOutlined, CalendarOutlined, FormOutlined, CheckOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
@@ -214,9 +214,19 @@ export default function MobileWorkLogs() {
                 <div className="m-worklog-start">
                   <div>
                     <b>是否开工</b>
-                    <span>{r.started ? '已开工' : '未开工'}</span>
+                    <span>{r.started ? '点击按钮可取消开工' : '点击按钮标记已开工'}</span>
                   </div>
-                  <Switch checked={!!r.started} onChange={(v) => patch(idx, { started: v })} />
+                  <button
+                    type="button"
+                    className={`m-start-btn ${r.started ? 'on' : ''}`}
+                    onClick={() => patch(idx, {
+                      started: !r.started,
+                      startTime: !r.started && !r.startTime ? dayjs().format('HH:mm') : r.startTime,
+                    })}
+                  >
+                    {r.started && <CheckOutlined />}
+                    {r.started ? '已开工' : '未开工'}
+                  </button>
                 </div>
                 {r.started && (
                   <label className="m-field">
