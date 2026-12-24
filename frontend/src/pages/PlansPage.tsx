@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DatePicker, Button, Table, Tag, Space, Modal, Form, InputNumber, Input, Select, Drawer, Popconfirm, message, Empty, Spin, Descriptions } from 'antd';
-import { EditOutlined, HistoryOutlined, ReloadOutlined, RollbackOutlined, DownloadOutlined } from '@ant-design/icons';
+import { DatePicker, Button, Table, Tag, Space, Modal, Form, InputNumber, Input, Select, Drawer, Popconfirm, message, Empty, Spin, Descriptions, Upload, Image as AntImage } from 'antd';
+import { EditOutlined, HistoryOutlined, ReloadOutlined, RollbackOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
@@ -8,8 +8,19 @@ import { useAuth } from '../auth';
 import type { PlanItem, PlanWo, ProductionPlan, QtyChange } from '../types';
 import { exportExcel, fmtDateTime, num } from '../utils/format';
 import { saveRevokedDraft } from '../utils/revokedDraft';
+import { fileToCompressedDataUrl } from '../utils/image';
 
 const REASONS = ['订单追加', '订单减少', '插单调整', '机台产能调整', '物料异常', '其他'];
+
+function BasisCell({ record }: { record: QtyChange }) {
+  if (record.basisType === '群消息截图') {
+    return record.basisImg ? (
+      <AntImage src={record.basisImg} width={42} height={30} style={{ objectFit: 'cover', borderRadius: 3, border: '1px solid #e2e8ee' }} />
+    ) : <span style={{ color: '#94a3b8' }}>群消息截图</span>;
+  }
+  if (record.basisType === '通知人') return <span>通知人：{record.basisText || '—'}</span>;
+  return <span style={{ color: '#94a3b8' }}>—</span>;
+}
 
 export default function PlansPage() {
   const { hasRole } = useAuth();
@@ -23,6 +34,10 @@ export default function PlansPage() {
   const [delta, setDelta] = useState<number>(0);
   const [reason, setReason] = useState('订单追加');
   const [remark, setRemark] = useState('');
+  const [basisType, setBasisType] = useState<'通知人' | '群消息截图'>('通知人');
+  const [basisText, setBasisText] = useState('');
+  const [basisImg, setBasisImg] = useState('');
+  const [basisBusy, setBasisBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -83,7 +98,22 @@ export default function PlansPage() {
     setDelta(0);
     setReason('订单追加');
     setRemark('');
+    setBasisType('通知人');
+    setBasisText('');
+    setBasisImg('');
     setChangeOpen(true);
+  };
+
+  const handleBasisFile = async (file: File) => {
+    setBasisBusy(true);
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file);
+      setBasisImg(dataUrl);
+    } catch (e: any) {
+      message.error(e?.message || '图片处理失败');
+    } finally {
+      setBasisBusy(false);
+    }
   };
 
   const submitChange = async () => {
@@ -96,12 +126,23 @@ export default function PlansPage() {
       message.warning('变更后的数量不能小于 0');
       return;
     }
+    if (basisType === '通知人' && !basisText.trim()) {
+      message.warning('请填写变更依据通知人');
+      return;
+    }
+    if (basisType === '群消息截图' && !basisImg) {
+      message.warning('请上传群消息截图');
+      return;
+    }
     setSubmitting(true);
     try {
       await api.post(`/production-plans/by-date/${date}/items/${currentItem.rowId}/qty-change`, {
         deltaQty: delta,
         reason,
         remark,
+        basisType,
+        basisText: basisType === '通知人' ? basisText.trim() : '',
+        basisImg: basisType === '群消息截图' ? basisImg : '',
       });
       message.success('数量变更已保存并留痕');
       setChangeOpen(false);
@@ -290,6 +331,44 @@ export default function PlansPage() {
               <Form.Item label="变更原因" required>
                 <Select value={reason} onChange={setReason} options={REASONS.map((x) => ({ label: x, value: x }))} />
               </Form.Item>
+              <Form.Item
+                label={<div className="basis-label"><span>变更依据</span><small>二选一：群消息截图 或 通知人</small></div>}
+                required
+              >
+                <div className="basis-seg">
+                  <button type="button" className={basisType === '通知人' ? 'active' : ''} onClick={() => setBasisType('通知人')}>通知人</button>
+                  <button type="button" className={basisType === '群消息截图' ? 'active' : ''} onClick={() => setBasisType('群消息截图')}>群消息截图</button>
+                </div>
+                {basisType === '通知人' ? (
+                  <Input
+                    value={basisText}
+                    onChange={(e) => setBasisText(e.target.value)}
+                    placeholder="填写通知人，如：销售 陈立 / 计划 王敏"
+                    maxLength={100}
+                  />
+                ) : (
+                  <Upload
+                    accept="image/*"
+                    showUploadList={false}
+                    beforeUpload={(file) => {
+                      handleBasisFile(file);
+                      return false;
+                    }}
+                  >
+                    {basisImg ? (
+                      <div className="basis-upload-preview">
+                        <img src={basisImg} alt="群消息截图" />
+                        <span>点击重新上传群消息截图</span>
+                      </div>
+                    ) : (
+                      <div className="basis-upload-box">
+                        <UploadOutlined />
+                        <span>{basisBusy ? '图片处理中…' : '上传群消息截图'}</span>
+                      </div>
+                    )}
+                  </Upload>
+                )}
+              </Form.Item>
               <Form.Item label="备注">
                 <Input.TextArea rows={2} value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="补充说明，例如客户加急追加" />
               </Form.Item>
@@ -361,6 +440,7 @@ export default function PlansPage() {
                   { title: '差额', dataIndex: 'deltaQty', width: 78, align: 'right', render: (v) => <Tag color={v >= 0 ? 'blue' : 'red'}>{v > 0 ? '+' : ''}{v}</Tag> },
                   { title: '变更后', dataIndex: 'afterQty', width: 76, align: 'right' },
                   { title: '原因', dataIndex: 'reason', width: 104 },
+                  { title: '变更依据', width: 130, render: (_: any, r: QtyChange) => <BasisCell record={r} /> },
                   { title: '备注', dataIndex: 'remark', ellipsis: true },
                   { title: '操作人', dataIndex: 'changedBy', width: 86 },
                 ]}
@@ -384,6 +464,7 @@ export default function PlansPage() {
             { title: '变更差额', dataIndex: 'deltaQty', width: 86, align: 'right', render: (v) => <Tag color={v >= 0 ? 'blue' : 'red'}>{v > 0 ? '+' : ''}{v}</Tag> },
             { title: '变更后', dataIndex: 'afterQty', width: 78, align: 'right' },
             { title: '原因', dataIndex: 'reason', width: 110 },
+            { title: '变更依据', width: 140, render: (_: any, r: QtyChange) => <BasisCell record={r} /> },
             { title: '备注', dataIndex: 'remark', ellipsis: true },
             { title: '操作人', dataIndex: 'changedBy', width: 90 },
           ]}

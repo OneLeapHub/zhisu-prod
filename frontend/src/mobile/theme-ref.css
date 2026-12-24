@@ -1559,3 +1559,23 @@ body:has(.m-boot) {
   .m-drow-grid label:nth-child(3) { grid-column: 1 / -1; }
   .m-drow-noqty { grid-column: 1 / -1; }
 }
+/* 手机端 · 数量变更依据 */
+.m-qc-field > span small { font-size: 10px; font-weight: 500; color: var(--m-text-3); margin-left: 5px; }
+.m-qc-req { color: var(--m-red); font-style: normal; margin-left: 2px; }
+.m-basis-seg { display: flex; gap: 0; margin-bottom: 7px; border: 1px solid var(--m-line-strong); border-radius: 10px; overflow: hidden; width: 100%; background: #fdfbf5; }
+.m-basis-seg button { flex: 1; height: 34px; border: 0; background: transparent; color: var(--m-text-2); font-size: 12px; font-weight: 600; font-family: inherit; }
+.m-basis-seg button + button { border-left: 1px solid var(--m-line); }
+.m-basis-seg button.active { background: var(--m-primary); color: #fff; font-weight: 700; }
+.m-basis-input { width: 100%; height: 40px; border: 1px solid var(--m-line-strong); border-radius: 11px; background: #fdfbf5; padding: 0 10px; font-size: 12.5px; color: var(--m-text); outline: none; font-family: inherit; }
+.m-basis-input:focus { border-color: var(--m-primary); background: #fff; }
+.m-basis-upload { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 84px; border: 1px dashed #c9b99a; border-radius: 12px; background: #fbf8f0; color: var(--m-text-2); font-size: 12px; font-weight: 600; }
+.m-basis-upload input { display: none; }
+.m-basis-upload .anticon { font-size: 19px; color: #b49a6c; }
+.m-basis-preview { position: relative; border: 1px solid var(--m-line); border-radius: 12px; overflow: hidden; background: #f8f4e9; }
+.m-basis-preview img { display: block; width: 100%; max-height: 150px; object-fit: contain; cursor: zoom-in; }
+.m-basis-reupload { position: absolute; right: 7px; bottom: 7px; padding: 5px 10px; border-radius: 999px; background: rgba(27, 34, 51, .72); color: #fff; font-size: 10.5px; font-weight: 600; }
+.m-basis-reupload input { display: none; }
+.m-qc-basis-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.m-qc-basis-thumb { width: 42px; height: 30px; object-fit: cover; border-radius: 5px; border: 1px solid #e2d6bf; margin-left: 3px; vertical-align: middle; }
+.m-basis-preview-modal { padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 12px; }
+.m-basis-preview-modal img { display: block; width: 100%; max-height: 68vh; object-fit: contain; border-radius: 10px; background: #f8f4e9; }

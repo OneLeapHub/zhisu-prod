@@ -128,3 +128,17 @@ body {
 .draft-empty-icon { width: 56px; height: 56px; border-radius: 14px; background: #f1f6f9; color: #7fa7bf; display: flex; align-items: center; justify-content: center; font-size: 26px; margin-bottom: 12px; }
 .draft-empty-title { font-size: 16px; font-weight: 700; color: #1f3b4c; margin-bottom: 8px; }
 .draft-empty-desc { color: #7a8d9a; font-size: 13px; line-height: 1.8; }
+
+/* 数量变更 · 变更依据 */
+.basis-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.basis-label small { font-size: 12px; font-weight: 400; color: #8c959f; }
+.basis-seg { display: flex; gap: 0; margin-bottom: 8px; border: 1px solid #d9dee6; border-radius: 7px; overflow: hidden; width: fit-content; }
+.basis-seg button { border: 0; background: #fff; color: #58677a; font-size: 13px; padding: 5px 14px; cursor: pointer; }
+.basis-seg button + button { border-left: 1px solid #d9dee6; }
+.basis-seg button.active { background: #0f5c8c; color: #fff; font-weight: 600; }
+.basis-upload-box { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 100%; min-height: 92px; border: 1px dashed #c4ced8; border-radius: 7px; background: #fafcfd; color: #607588; font-size: 13px; cursor: pointer; transition: .15s; }
+.basis-upload-box:hover { border-color: #0f5c8c; color: #0f5c8c; background: #f5fafd; }
+.basis-upload-box .anticon { font-size: 20px; color: #8aa5b8; }
+.basis-upload-preview { position: relative; display: block; width: 100%; border: 1px solid #d9e2ea; border-radius: 7px; overflow: hidden; cursor: pointer; background: #f5f8fa; }
+.basis-upload-preview img { display: block; width: 100%; max-height: 190px; object-fit: contain; }
+.basis-upload-preview span { position: absolute; right: 0; bottom: 0; left: 0; padding: 4px 8px; background: rgba(15, 44, 70, .62); color: #fff; font-size: 12px; text-align: center; }

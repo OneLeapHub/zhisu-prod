@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Spin, message, Popconfirm } from 'antd';
 import {
   LeftOutlined, RightOutlined, EditOutlined, InboxOutlined,
-  CloseOutlined, PlusOutlined, RollbackOutlined, CheckOutlined,
+  CloseOutlined, PlusOutlined, RollbackOutlined, CheckOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
@@ -11,8 +11,31 @@ import { useAuth } from '../auth';
 import type { PlanItem, PlanWo, ProductionPlan, QtyChange } from '../types';
 import { fmtDateTime, num } from '../utils/format';
 import { saveRevokedDraft } from '../utils/revokedDraft';
+import { fileToCompressedDataUrl } from '../utils/image';
 
 const REASONS = ['订单追加', '订单减少', '插单调整', '机台产能调整', '物料异常', '其他'];
+
+function BasisLog({ change, onPreview }: { change: QtyChange; onPreview: (src: string) => void }) {
+  if (change.basisType === '群消息截图') {
+    return (
+      <div className="m-qc-basis-row">
+        依据：<b>群消息截图</b>
+        {change.basisImg && (
+          <img
+            className="m-qc-basis-thumb"
+            src={change.basisImg}
+            alt="群消息截图"
+            onClick={() => onPreview(change.basisImg as string)}
+          />
+        )}
+      </div>
+    );
+  }
+  if (change.basisType === '通知人') {
+    return <div className="m-qc-basis-row">依据：通知人 <b>{change.basisText || '—'}</b></div>;
+  }
+  return null;
+}
 
 const STATUS_CLASS: Record<string, string> = {
   '生产': 'st-green',
@@ -44,6 +67,11 @@ export default function MobilePlans() {
   const [delta, setDelta] = useState<number>(0);
   const [reason, setReason] = useState('订单追加');
   const [remark, setRemark] = useState('');
+  const [basisType, setBasisType] = useState<'通知人' | '群消息截图'>('通知人');
+  const [basisText, setBasisText] = useState('');
+  const [basisImg, setBasisImg] = useState('');
+  const [basisBusy, setBasisBusy] = useState(false);
+  const [previewImg, setPreviewImg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -142,19 +170,39 @@ export default function MobilePlans() {
     setDelta(0);
     setReason('订单追加');
     setRemark('');
+    setBasisType('通知人');
+    setBasisText('');
+    setBasisImg('');
     setChangeOpen(true);
+  };
+
+  const handleBasisFile = async (file: File) => {
+    setBasisBusy(true);
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file);
+      setBasisImg(dataUrl);
+    } catch (e: any) {
+      message.error(e?.message || '图片处理失败');
+    } finally {
+      setBasisBusy(false);
+    }
   };
 
   const submitChange = async () => {
     if (!currentItem) return;
     if (!delta) return message.warning('请输入非 0 的变更数量');
     if (num(currentItem.qty) + num(delta) < 0) return message.warning('变更后的数量不能小于 0');
+    if (basisType === '通知人' && !basisText.trim()) return message.warning('请填写变更依据通知人');
+    if (basisType === '群消息截图' && !basisImg) return message.warning('请上传群消息截图');
     setSubmitting(true);
     try {
       await api.post(`/production-plans/by-date/${date}/items/${currentItem.rowId}/qty-change`, {
         deltaQty: delta,
         reason,
         remark,
+        basisType,
+        basisText: basisType === '通知人' ? basisText.trim() : '',
+        basisImg: basisType === '群消息截图' ? basisImg : '',
       });
       message.success('数量变更已保存并留痕');
       setChangeOpen(false);
@@ -308,6 +356,7 @@ export default function MobilePlans() {
                                   <span className="to"> → </span>
                                   <b>{num(c.afterQty).toLocaleString()}</b> · 原因：<b>{c.reason || '未填写'}</b>
                                 </div>
+                                <BasisLog change={c} onPreview={setPreviewImg} />
                                 {c.remark && <div>备注：{c.remark}</div>}
                                 <span className="m-qc-log-meta">
                                   {c.changedAt ? fmtDateTime(c.changedAt) : '—'} · 操作人 {c.changedBy || '—'}（系统自动记录）
@@ -403,6 +452,7 @@ export default function MobilePlans() {
                           <span className="to"> → </span>
                           <b>{num(c.afterQty).toLocaleString()}</b> · 原因：<b>{c.reason || '未填写'}</b>
                         </div>
+                        <BasisLog change={c} onPreview={setPreviewImg} />
                         {c.remark && <div>备注：{c.remark}</div>}
                         <span className="m-qc-log-meta">
                           {c.changedAt ? fmtDateTime(c.changedAt) : '—'} · 操作人 {c.changedBy || '—'}
@@ -416,6 +466,23 @@ export default function MobilePlans() {
             <div className="m-detail-foot">
               <button type="button" className="m-btn primary full" onClick={() => setDetailOpen(false)}>关闭</button>
             </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!previewImg}
+        title={null}
+        footer={null}
+        centered
+        width="92%"
+        rootClassName="m-modal"
+        onCancel={() => setPreviewImg('')}
+      >
+        {previewImg && (
+          <div className="m-basis-preview-modal">
+            <img src={previewImg} alt="群消息截图" />
+            <button type="button" className="m-btn primary full" onClick={() => setPreviewImg('')}>关闭</button>
           </div>
         )}
       </Modal>
@@ -468,9 +535,55 @@ export default function MobilePlans() {
                 ))}
               </div>
             </div>
+            <div className="m-qc-field">
+              <span>变更依据 <i className="m-qc-req">*</i> <small>二选一：群消息截图 或 通知人</small></span>
+              <div className="m-basis-seg">
+                <button type="button" className={basisType === '通知人' ? 'active' : ''} onClick={() => setBasisType('通知人')}>通知人</button>
+                <button type="button" className={basisType === '群消息截图' ? 'active' : ''} onClick={() => setBasisType('群消息截图')}>群消息截图</button>
+              </div>
+              {basisType === '通知人' ? (
+                <input
+                  className="m-basis-input"
+                  value={basisText}
+                  maxLength={100}
+                  onChange={(e) => setBasisText(e.target.value)}
+                  placeholder="填写通知人，如：销售 陈立 / 计划 王敏"
+                />
+              ) : basisImg ? (
+                <div className="m-basis-preview">
+                  <img src={basisImg} alt="群消息截图" onClick={() => setPreviewImg(basisImg)} />
+                  <label className="m-basis-reupload">
+                    重新上传
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleBasisFile(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <label className="m-basis-upload">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleBasisFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <UploadOutlined />
+                  <span>{basisBusy ? '图片处理中…' : '上传群消息截图'}</span>
+                </label>
+              )}
+            </div>
             <label className="m-qc-field">
               <span>备注说明（选填）</span>
-              <textarea rows={2} placeholder="填写变更依据或说明" value={remark} onChange={(e) => setRemark(e.target.value)} />
+              <textarea rows={2} placeholder="补充说明（选填）" value={remark} onChange={(e) => setRemark(e.target.value)} />
             </label>
             <div className="m-qc-warn">变更后会保留原数量，并自动记录时间与操作人。</div>
             <button type="button" className="m-btn primary full" disabled={submitting} onClick={submitChange}>

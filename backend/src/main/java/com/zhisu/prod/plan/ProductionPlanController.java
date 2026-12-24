@@ -153,6 +153,16 @@ public class ProductionPlanController {
         BigDecimal before = item.getQty();
         BigDecimal after = before.add(delta);
         if (after.compareTo(BigDecimal.ZERO) < 0) throw new BusinessException("变更后的数量不能小于 0");
+        String basisType = str(body.get("basisType"));
+        String basisText = str(body.get("basisText"));
+        String basisImg = str(body.get("basisImg"));
+        if ("通知人".equals(basisType)) {
+            if (basisText == null || basisText.isBlank()) throw new BusinessException("请填写变更依据通知人");
+            basisImg = null;
+        } else if ("群消息截图".equals(basisType)) {
+            if (basisImg == null || basisImg.isBlank()) throw new BusinessException("请上传群消息截图");
+            basisText = null;
+        }
         item.setQty(after);
         itemMapper.updateById(item);
 
@@ -167,6 +177,9 @@ public class ProductionPlanController {
         change.setAfterQty(after);
         change.setReason(str(body.get("reason")));
         change.setRemark(str(body.get("remark")));
+        change.setBasisType(basisType);
+        change.setBasisText(basisText);
+        change.setBasisImg(basisImg);
         change.setChangedBy(currentUser());
         change.setChangedAt(LocalDateTime.now());
         changeMapper.insert(change);

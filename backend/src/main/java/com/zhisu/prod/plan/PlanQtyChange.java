@@ -24,6 +24,9 @@ public class PlanQtyChange {
     private BigDecimal afterQty;
     private String reason;
     private String remark;
+    private String basisType;
+    private String basisText;
+    private String basisImg;
     private String changedBy;
     private LocalDateTime changedAt;
 }

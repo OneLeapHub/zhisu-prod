@@ -167,6 +167,9 @@ export interface QtyChange {
   afterQty: number;
   reason?: string;
   remark?: string;
+  basisType?: string;
+  basisText?: string;
+  basisImg?: string;
   changedBy?: string;
   changedAt?: string;
 }
