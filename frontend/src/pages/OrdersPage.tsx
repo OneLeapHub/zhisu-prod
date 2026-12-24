@@ -252,12 +252,12 @@ export default function OrdersPage() {
           locale={{ emptyText: <Empty description="暂无工单" /> }}
           scroll={{ x: 1620 }}
           columns={[
-            { title: '工单号', dataIndex: 'orderNo', width: 148, fixed: 'left' },
+            { title: '工单号', dataIndex: 'orderNo', width: 210, fixed: 'left', ellipsis: true },
             { title: '客户', dataIndex: 'customer', width: 130, ellipsis: true },
-            { title: '产品名称', dataIndex: 'name', width: 160, ellipsis: true },
-            { title: '型号', dataIndex: 'model', width: 76 },
-            { title: '原料', dataIndex: 'material', width: 84 },
-            { title: '模具', dataIndex: 'mold', width: 112 },
+            { title: '产品名称', dataIndex: 'name', width: 170, ellipsis: true },
+            { title: '型号', dataIndex: 'model', width: 90, ellipsis: true },
+            { title: '原料', dataIndex: 'material', width: 120, ellipsis: true },
+            { title: '模具', dataIndex: 'mold', width: 112, ellipsis: true },
             { title: '订单日期', dataIndex: 'orderDate', width: 96 },
             { title: '需求数量', dataIndex: 'reqQty', width: 84, align: 'right' },
             { title: '已完工', dataIndex: 'doneQty', width: 76, align: 'right' },
