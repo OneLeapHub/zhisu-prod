@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, Input, Select, InputNumber, message, Empty, Spin, Popconfirm, Modal, Descriptions } from 'antd';
-import { PlusOutlined, SyncOutlined, SendOutlined, DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
+import { PlusOutlined, SyncOutlined, SendOutlined, DeleteOutlined, ReloadOutlined, ProjectOutlined, CalendarOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
@@ -22,6 +22,10 @@ export default function PlanningPage() {
   const [keyword, setKeyword] = useState('');
   const [detailWo, setDetailWo] = useState<PlanWo | null>(null);
   const [flashDraft, setFlashDraft] = useState(false);
+  const [baseDate, setBaseDate] = useState('2026-12-22');
+  const [statusMachine, setStatusMachine] = useState('38#');
+  const [statusState, setStatusState] = useState('待调机');
+  const [statusRemark, setStatusRemark] = useState('');
 
   const load = async (d = date) => {
     setLoading(true);
@@ -41,6 +45,7 @@ export default function PlanningPage() {
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
       const d = b?.today || '2026-12-22';
+      setBaseDate(d);
       setDate(d);
       load(d);
     }).catch(() => load(date));
@@ -140,6 +145,41 @@ export default function PlanningPage() {
   };
 
   const totalQty = draft.reduce((s, it) => s + num(it.qty), 0);
+  const workOrderCount = draft.filter((it) => !!it.woNo).length;
+  const machineCount = new Set(draft.map((it) => it.machine).filter((m) => m && m !== '未分配')).size;
+  const quickDates = useMemo(() => [
+    { label: '今天', value: baseDate },
+    { label: '明天', value: dayjs(baseDate).add(1, 'day').format('YYYY-MM-DD') },
+    { label: '后天', value: dayjs(baseDate).add(2, 'day').format('YYYY-MM-DD') },
+  ], [baseDate]);
+
+  const switchDate = (ds: string) => {
+    setDate(ds);
+    load(ds);
+  };
+
+  const registerMachineStatus = () => {
+    if (!statusMachine) return message.warning('请选择机台');
+    const item: PlanItem = {
+      rowId: `pi_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`,
+      woId: '',
+      woNo: '',
+      machine: statusMachine,
+      machineState: statusState,
+      name: '',
+      material: '',
+      qty: 0,
+      reqQty: 0,
+      planDate: date,
+      remark: statusRemark,
+      planStatus: '草稿',
+    };
+    setDraft((prev) => [...prev, item]);
+    setStatusRemark('');
+    setFlashDraft(true);
+    window.setTimeout(() => setFlashDraft(false), 750);
+    message.success(`已登记机台 ${statusMachine} 状态：${statusState}`);
+  };
 
   return (
     <div className="page-shell">
@@ -152,23 +192,8 @@ export default function PlanningPage() {
           </div>
         </div>
         <Space wrap>
-          <DatePicker
-            value={dayjs(date)}
-            allowClear={false}
-            onChange={(d) => {
-              if (d) {
-                const ds = d.format('YYYY-MM-DD');
-                setDate(ds);
-                load(ds);
-              }
-            }}
-          />
           <Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>刷新</Button>
           <Button icon={<SyncOutlined />} onClick={syncWos} loading={syncing}>同步可用工单</Button>
-          <Popconfirm title="清空当前草稿？" description="不影响已发布计划，清空后可重新编排" onConfirm={() => setDraft([])}>
-            <Button danger disabled={!draft.length}>清空草稿</Button>
-          </Popconfirm>
-          <Button type="primary" icon={<SendOutlined />} onClick={publish} loading={publishing}>发布生产计划</Button>
         </Space>
       </div>
 
@@ -246,13 +271,86 @@ export default function PlanningPage() {
           />
         </div>
 
-        <div className={`panel ${flashDraft ? 'draft-panel-flash' : ''}`} id="plan-draft-panel" style={{ marginTop: 10 }}>
-          <div className="panel-title">
-            <span>
-              ② 计划草稿（{draft.length} 条，数量合计 {totalQty.toLocaleString()}）
-              {planNo && <Tag color="blue" style={{ marginLeft: 8 }}>基于已发布计划 {planNo} 修改，重新发布将覆盖</Tag>}
-            </span>
+        <div className={`panel draft-panel ${flashDraft ? 'draft-panel-flash' : ''}`} id="plan-draft-panel" style={{ marginTop: 10 }}>
+          <div className="draft-head">
+            <div>
+              <div className="draft-title"><ProjectOutlined /> 编制计划</div>
+              <div className="draft-sub">
+                用于编排、调整待发布的生产计划草稿 · 支持调整计划日期、机台分配与备注
+                {planNo && <Tag color="blue" style={{ marginLeft: 8 }}>基于已发布计划 {planNo} 修改，重新发布将覆盖</Tag>}
+              </div>
+            </div>
+            <Space wrap>
+              <Popconfirm title="重置当前草稿？" description="不影响已发布计划，重置后可重新编排" onConfirm={() => { setDraft([]); message.success('草稿已重置'); }}>
+                <Button icon={<ReloadOutlined />} disabled={!draft.length}>重置</Button>
+              </Popconfirm>
+              <Button type="primary" icon={<SendOutlined />} onClick={publish} loading={publishing}>发布计划</Button>
+            </Space>
           </div>
+
+          <div className="draft-chips">
+            <span className="draft-chip"><ProjectOutlined /> 工单 <b>{workOrderCount}</b> 项</span>
+            <span className="draft-chip">计划合计 <b>{totalQty.toLocaleString()}</b> 件</span>
+            <span className="draft-chip">机台 <b>{machineCount}</b> 台</span>
+          </div>
+
+          <div className="draft-datebar">
+            <div className="draft-date-left">
+              <span className="draft-date-label"><CalendarOutlined /> 计划日期</span>
+              <DatePicker
+                value={dayjs(date)}
+                allowClear={false}
+                format="YYYY/MM/DD"
+                style={{ width: 150 }}
+                onChange={(d) => {
+                  if (d) switchDate(d.format('YYYY-MM-DD'));
+                }}
+              />
+              {quickDates.map((q) => (
+                <Button
+                  key={q.value}
+                  className={`draft-date-btn ${date === q.value ? 'active' : ''}`}
+                  onClick={() => switchDate(q.value)}
+                >
+                  {q.label} {dayjs(q.value).format('M/D')}
+                </Button>
+              ))}
+            </div>
+            <span className="draft-date-hint">切换日期将加载对应日期的独立草稿</span>
+          </div>
+
+          <div className="draft-status-row">
+            <div className="draft-status-label">
+              <b>机台号与状态登记</b>
+              <span>登记不关联工单的机台状态（如修模、换模、设备故障）</span>
+            </div>
+            <Space wrap>
+              <Select
+                style={{ width: 104 }}
+                value={statusMachine}
+                options={MACHINES.map((m) => ({ label: m, value: m }))}
+                onChange={setStatusMachine}
+              />
+              <Select
+                style={{ width: 120 }}
+                value={statusState}
+                options={STATES.map((s) => ({ label: s, value: s }))}
+                onChange={setStatusState}
+              />
+              <Input
+                style={{ width: 230 }}
+                value={statusRemark}
+                placeholder="备注（选填，如：下午修模 2h）"
+                onChange={(e) => setStatusRemark(e.target.value)}
+                onPressEnter={registerMachineStatus}
+              />
+              <Button type="primary" ghost icon={<PlusOutlined />} onClick={registerMachineStatus}>
+                登记到草稿
+              </Button>
+            </Space>
+          </div>
+
+          {draft.length > 0 ? (
           <Table<PlanItem>
             rowKey="rowId"
             size="small"
@@ -288,7 +386,9 @@ export default function PlanningPage() {
               },
               {
                 title: '工单号', dataIndex: 'woNo', width: 142,
-                render: (v: string, r: PlanItem) => (
+                render: (v: string, r: PlanItem) => {
+                  if (!v) return <span style={{ color: '#9aa8b3' }}>—</span>;
+                  return (
                   <Button
                     type="link"
                     size="small"
@@ -314,28 +414,34 @@ export default function PlanningPage() {
                   >
                     {v}
                   </Button>
-                ),
+                  );
+                },
               },
-              { title: '产品名称', dataIndex: 'name', width: 165, ellipsis: true },
-              { title: '物料', dataIndex: 'material', width: 88 },
+              {
+                title: '产品名称', dataIndex: 'name', width: 165, ellipsis: true,
+                render: (v: string, r: PlanItem) => (r.woNo ? (v || '—') : <Tag color="orange">机台状态登记</Tag>),
+              },
+              { title: '物料', dataIndex: 'material', width: 88, render: (v) => v || '—' },
               {
                 title: '需求数量', dataIndex: 'reqQty', width: 86, align: 'right',
-                render: (v) => <span>{v}</span>,
+                render: (v, r) => <span>{r.woNo ? v : '—'}</span>,
               },
               {
                 title: '计划数量', width: 100, align: 'right',
                 render: (_: any, r: PlanItem) => (
-                  <InputNumber
-                    size="small"
-                    style={{ width: 84 }}
-                    min={0}
-                    value={r.qty}
-                    onChange={(v) => patchItem(r.rowId, { qty: num(v) })}
-                  />
+                  r.woNo ? (
+                    <InputNumber
+                      size="small"
+                      style={{ width: 84 }}
+                      min={0}
+                      value={r.qty}
+                      onChange={(v) => patchItem(r.rowId, { qty: num(v) })}
+                    />
+                  ) : <span style={{ color: '#9aa8b3' }}>—</span>
                 ),
               },
-              { title: '下达日期', dataIndex: 'releaseDate', width: 96 },
-              { title: '客户', dataIndex: 'customer', width: 130, ellipsis: true },
+              { title: '下达日期', dataIndex: 'releaseDate', width: 96, render: (v) => v || '—' },
+              { title: '客户', dataIndex: 'customer', width: 130, ellipsis: true, render: (v) => v || '—' },
               {
                 title: '计划备注', width: 180,
                 render: (_: any, r: PlanItem) => (
@@ -357,6 +463,16 @@ export default function PlanningPage() {
               },
             ]}
           />
+          ) : (
+            <div className="draft-empty">
+              <div className="draft-empty-icon"><ProjectOutlined /></div>
+              <div className="draft-empty-title">当前日期暂未添加计划项</div>
+              <div className="draft-empty-desc">
+                请在上方「可排产工单」中点击品名或「加入草稿」加入本日草稿；<br />
+                也可先登记机台状态，或切换其他计划日期。
+              </div>
+            </div>
+          )}
           {planNo && (
             <div style={{ marginTop: 8, color: '#7a8d9a', fontSize: 12 }}>
               提示：草稿已载入该日期已发布计划明细，可直接修改机台/数量后重新发布。

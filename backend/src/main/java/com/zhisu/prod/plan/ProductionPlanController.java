@@ -71,7 +71,10 @@ public class ProductionPlanController {
                 throw new BusinessException("存在未分配机台的明细，不能发布");
             }
             if (item.getMachineState() == null || item.getMachineState().isBlank()) throw new BusinessException("机台状态不能为空");
-            if (item.getWoNo() == null || item.getWoNo().isBlank()) throw new BusinessException("工单号不能为空");
+            if (item.getQty() != null && item.getQty().compareTo(BigDecimal.ZERO) > 0
+                    && (item.getWoNo() == null || item.getWoNo().isBlank())) {
+                throw new BusinessException("存在计划数量大于 0 但未关联工单的明细");
+            }
         }
         ProductionPlan plan = planMapper.selectOne(Wrappers.<ProductionPlan>lambdaQuery()
                 .eq(ProductionPlan::getPlanDate, req.getPlanDate()).last("LIMIT 1"));

@@ -106,3 +106,25 @@ body {
   100% { box-shadow: 0 0 0 16px rgba(20, 134, 109, 0); }
 }
 .draft-panel-flash { animation: draftFlash 0.75s ease-out; }
+
+.draft-panel { border-top: 3px solid #0f5c8c; }
+.draft-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.draft-title { font-size: 18px; font-weight: 700; color: #13354a; display: flex; gap: 6px; align-items: center; }
+.draft-sub { color: #7a8d9a; font-size: 12px; margin-top: 4px; line-height: 1.6; }
+.draft-chips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.draft-chip { background: #f3f7fa; border: 1px solid #e2ebf1; color: #456; border-radius: 999px; padding: 4px 12px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+.draft-chip b { color: #0f5c8c; font-size: 14px; margin: 0 2px; }
+.draft-datebar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #f7fafc; border: 1px solid #e6eef4; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+.draft-date-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.draft-date-label { font-weight: 600; display: inline-flex; gap: 4px; align-items: center; color: #27465a; }
+.draft-date-btn { border-radius: 6px; background: #fff; }
+.draft-date-btn.active { background: #0f5c8c !important; color: #fff !important; border-color: #0f5c8c !important; }
+.draft-date-hint { font-size: 12px; color: #8aa0af; }
+.draft-status-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0 12px; border-bottom: 1px dashed #e4edf2; margin-bottom: 8px; }
+.draft-status-label { display: flex; flex-direction: column; gap: 2px; }
+.draft-status-label b { font-size: 13px; color: #27465a; }
+.draft-status-label span { font-size: 12px; color: #8aa0af; }
+.draft-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 36px 12px 28px; text-align: center; }
+.draft-empty-icon { width: 56px; height: 56px; border-radius: 14px; background: #f1f6f9; color: #7fa7bf; display: flex; align-items: center; justify-content: center; font-size: 26px; margin-bottom: 12px; }
+.draft-empty-title { font-size: 16px; font-weight: 700; color: #1f3b4c; margin-bottom: 8px; }
+.draft-empty-desc { color: #7a8d9a; font-size: 13px; line-height: 1.8; }
