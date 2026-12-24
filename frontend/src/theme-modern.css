@@ -770,6 +770,58 @@ body:has(.m-app), body:has(.m-boot) { background: #eef1f8; }
 .m-boot-bar i { background: linear-gradient(90deg, #6366f1, #8b5cf6); }
 .m-boot-enter { background: linear-gradient(135deg, #5b6cff, #7c5cff); color: #fff; border: none; box-shadow: 0 8px 20px rgba(99, 102, 241, .28); }
 
+/* ---------- 报工记录：未确认开工提示 ---------- */
+.wl-warn-root .ant-modal { width: 468px !important; max-width: calc(100vw - 28px); }
+.wl-warn-root .ant-modal-content {
+  padding: 0 !important;
+  background: #fff !important;
+  border-radius: 22px !important;
+  box-shadow: 0 26px 70px rgba(36, 44, 86, .18) !important;
+  overflow: hidden;
+}
+.wl-warn-box { padding: 28px 28px 20px; text-align: center; }
+.wl-warn-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 15px;
+  border-radius: 16px;
+  background: #fff4e5;
+  color: #d98316;
+  font-size: 27px;
+}
+.wl-warn-box h3 { margin: 0 0 9px; color: #1c2843; font-size: 20px; font-weight: 800; letter-spacing: .3px; }
+.wl-warn-box p { margin: 0; color: #6f7b92; font-size: 13.5px; line-height: 1.7; }
+.wl-warn-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid #edf0f8;
+}
+.wl-warn-actions button {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, transform .12s;
+}
+.wl-warn-actions button:active { transform: translateY(1px); }
+.wl-warn-cancel { border: 1px solid #e0e5f0; background: #fff; color: #5d6982; }
+.wl-warn-cancel:hover { background: #f7f8ff; border-color: #c9ccff; }
+.wl-warn-confirm {
+  border: none;
+  background: linear-gradient(135deg, #5b6cff, #7c5cff);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(99, 102, 241, .26);
+}
+.wl-warn-confirm:hover { background: linear-gradient(135deg, #4f60f5, #704ef5); }
+
 /* ---------- 响应式微调 ---------- */
 @media (max-width: 1200px) {
   .page-shell { padding: 18px 18px 28px; }

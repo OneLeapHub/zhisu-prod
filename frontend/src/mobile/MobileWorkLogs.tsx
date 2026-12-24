@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { DatePicker, Select, Input, Spin, message, Popconfirm } from 'antd';
+import { DatePicker, Select, Input, Spin, message, Popconfirm, Modal } from 'antd';
 import {
   LeftOutlined, RightOutlined, PlusOutlined, SaveOutlined, SyncOutlined,
-  ReloadOutlined, ImportOutlined, DeleteOutlined, CalendarOutlined, FormOutlined, CheckOutlined,
+  ReloadOutlined, ImportOutlined, DeleteOutlined, CalendarOutlined, FormOutlined, CheckOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -24,6 +24,15 @@ export default function MobileWorkLogs() {
   const [syncing, setSyncing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [warnOpen, setWarnOpen] = useState(false);
+
+  const pendingStartRows = rows
+    .map((r, idx) => ({ r, idx }))
+    .filter(({ r }) => !r.started);
+  const pendingNames = pendingStartRows.map(({ r, idx }) => String(r.machine || '').trim() || `第${idx + 1}行（未填机台）`);
+  const warnTitle = pendingNames.length > 1
+    ? `${pendingNames[0]}等 ${pendingNames.length} 台机台未确认开工`
+    : `${pendingNames[0] || '当前机台'}未确认开工`;
 
   const load = async (d = date, applyStart = false) => {
     setLoading(true);
@@ -134,7 +143,15 @@ export default function MobileWorkLogs() {
     }
   };
 
-  const save = async () => {
+  const requestSave = () => {
+    if (pendingStartRows.length > 0) {
+      setWarnOpen(true);
+      return;
+    }
+    doSave();
+  };
+
+  const doSave = async () => {
     setSaving(true);
     try {
       const payloadRows = rows.map((r, idx) => ({
@@ -290,7 +307,7 @@ export default function MobileWorkLogs() {
 
       {rows.length > 0 && (
         <div className="m-bottom-actions">
-          <button type="button" className="m-soft-btn" disabled={saving} onClick={save}>
+          <button type="button" className="m-soft-btn" disabled={saving} onClick={requestSave}>
             <SaveOutlined /> {saving ? '保存中…' : dirty ? '保存修改 *' : '保存'}
           </button>
           <Popconfirm title="保存后同步到生产报表？" onConfirm={syncToReport}>
@@ -300,6 +317,29 @@ export default function MobileWorkLogs() {
           </Popconfirm>
         </div>
       )}
+
+      <Modal
+        open={warnOpen}
+        onCancel={() => setWarnOpen(false)}
+        width={468}
+        centered
+        closable={false}
+        footer={null}
+        maskClosable={false}
+        rootClassName="wl-warn-root"
+      >
+        <div className="wl-warn-box">
+          <div className="wl-warn-icon"><WarningOutlined /></div>
+          <h3>{warnTitle}</h3>
+          <p>
+            以下机台尚未点击「确认开工」：{pendingNames.join('、')}。可返回继续编辑，或仍保存当前记录（未开工的机台不会同步到生产报表）。
+          </p>
+          <div className="wl-warn-actions">
+            <button type="button" className="wl-warn-cancel" onClick={() => setWarnOpen(false)}>继续编辑</button>
+            <button type="button" className="wl-warn-confirm" onClick={() => { setWarnOpen(false); doSave(); }}>保存</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
