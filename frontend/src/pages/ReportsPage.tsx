@@ -21,6 +21,7 @@ interface MergedRow extends ReportRow {
   diff: number;
   rate: number;
   changeCount: number;
+  productCumQty: number;
 }
 
 export default function ReportsPage() {
@@ -91,6 +92,21 @@ export default function ReportsPage() {
     return map;
   }, [plans, changes, monthStart, date]);
 
+  const productCumMap = useMemo(() => {
+    const map = new Map<string, number>();
+    const dayNo = Number(currentDay);
+    for (const r of rows) {
+      const key = `${r.product}|${r.material || ''}`;
+      let sum = 0;
+      for (let d = 1; d <= dayNo; d++) {
+        const v = r.daily?.[String(d)];
+        sum += v == null ? (d === dayNo ? num(r.today) : 0) : num(v);
+      }
+      map.set(key, (map.get(key) || 0) + sum);
+    }
+    return map;
+  }, [rows, currentDay]);
+
   const mergedRows: MergedRow[] = useMemo(() => rows.map((r) => {
     const group = groupMap.get(`${r.product}|${r.material || ''}`);
     const planQty = group ? group.planQty : num(r.orderQty);
@@ -105,8 +121,9 @@ export default function ReportsPage() {
       diff: effectiveQty - todayQty,
       rate: effectiveQty > 0 ? Math.round((todayQty / effectiveQty) * 1000) / 10 : 0,
       changeCount: group?.changeCount || 0,
+      productCumQty: productCumMap.get(`${r.product}|${r.material || ''}`) || 0,
     };
-  }), [rows, groupMap]);
+  }), [rows, groupMap, productCumMap]);
 
   const summary = useMemo(() => {
     const unique = new Map<string, GroupCalc>();
@@ -188,6 +205,7 @@ export default function ReportsPage() {
         变更后的数量: r.effectiveQty,
         变更次数: r.changeCount,
         今日累积: r.today,
+        产品累计数量: r.productCumQty,
         差额: r.diff,
         达成率: `${r.rate}%`,
         班次: r.shift,
@@ -248,6 +266,13 @@ export default function ReportsPage() {
           onChange={(v) => updateToday(idx, v)}
         />
       ),
+    },
+    {
+      title: <Tooltip title="同一产品 + 同一用料，白班与夜班 1 日至所选日期的生产数量之和"><span>产品累计数量</span></Tooltip>,
+      dataIndex: 'productCumQty',
+      width: 112,
+      align: 'right',
+      render: (v: number) => <b style={{ color: '#4338ca' }}>{v.toLocaleString()}</b>,
     },
     {
       title: '差额', dataIndex: 'diff', width: 78, align: 'right',
@@ -339,7 +364,7 @@ export default function ReportsPage() {
             pagination={false}
             dataSource={mergedRows}
             locale={{ emptyText: <Empty description="暂无报表数据" /> }}
-            scroll={{ x: 3000, y: 'calc(100vh - 380px)' }}
+            scroll={{ x: 3120, y: 'calc(100vh - 380px)' }}
             columns={columns}
           />
         </Spin>

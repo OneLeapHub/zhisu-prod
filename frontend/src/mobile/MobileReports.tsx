@@ -16,6 +16,7 @@ interface RowCalc extends ReportRow {
   effectiveQty: number;
   diff: number;
   rate: number;
+  productCumQty: number;
 }
 
 export default function MobileReports() {
@@ -84,6 +85,17 @@ export default function MobileReports() {
         groups.set(key, cur);
       }
     }
+    const dayNo = Number(currentDay);
+    const cumMap = new Map<string, number>();
+    for (const r of rows) {
+      const key = `${r.product}|${r.material || ''}`;
+      let sum = 0;
+      for (let d = 1; d <= dayNo; d++) {
+        const v = r.daily?.[String(d)];
+        sum += v == null ? (d === dayNo ? num(r.today) : 0) : num(v);
+      }
+      cumMap.set(key, (cumMap.get(key) || 0) + sum);
+    }
     return rows.map((r) => {
       const g = groups.get(`${r.product}|${r.material || ''}`);
       const planQty = g ? g.planQty : num(r.orderQty);
@@ -97,9 +109,10 @@ export default function MobileReports() {
         effectiveQty,
         diff: effectiveQty - todayQty,
         rate: effectiveQty > 0 ? Math.round((todayQty / effectiveQty) * 1000) / 10 : 0,
+        productCumQty: cumMap.get(`${r.product}|${r.material || ''}`) || 0,
       };
     });
-  }, [rows, plans, date]);
+  }, [rows, plans, date, currentDay]);
 
   const summary = useMemo(() => {
     const effective = mergedRows.reduce((s, r) => s + r.effectiveQty, 0);
@@ -280,6 +293,7 @@ export default function MobileReports() {
                 <div className="m-progress thin"><i style={{ width: `${Math.min(100, Math.max(0, r.rate))}%` }} /></div>
                 <div className="m-report-foot">
                   <span>达成率 <b>{r.rate}%</b></span>
+                  <span>产品累计 <b style={{ color: '#4338ca' }}>{r.productCumQty.toLocaleString()}</b></span>
                   <span>下单 {r.orderDate || '—'} · 订单 {r.orderQty}</span>
                 </div>
               </article>
