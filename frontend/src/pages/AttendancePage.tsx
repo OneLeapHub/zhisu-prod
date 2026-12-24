@@ -22,6 +22,8 @@ const GROUP_META: Record<GroupKey, { label: string; short: string; defaultStd: n
 };
 const DEFAULT_HOURS = 12;
 const HOUR_PRESETS = [0, 6, 12];
+/** 快速改单击循环顺序：出勤 → 事假 → 病假 → 休息 → 其余状态 */
+const QUICK_CYCLE = ['present', 'personal', 'sick', 'rest', 'away', 'official', 'late', 'early', 'off', 'absent', 'empty'];
 
 const STATUS_ORDER = [
   'present', 'rest', 'away', 'official', 'personal', 'sick', 'late', 'early', 'off', 'absent', 'empty',
@@ -286,12 +288,18 @@ export default function AttendancePage() {
   const quickToggle = async (empId: string, day: number) => {
     const date = dateKey(day);
     const prev = getCell(empId, day);
-    const std = stdForEmp(empId);
-    const nextStatus = prev.status === 'present' ? 'rest' : 'present';
+    const curIdx = QUICK_CYCLE.indexOf(prev.status);
+    const nextStatus = QUICK_CYCLE[(curIdx + 1) % QUICK_CYCLE.length];
+    let nextHours = num(prev.hours);
+    if (nextStatus === 'present' || nextStatus === 'official' || nextStatus === 'late' || nextStatus === 'early') {
+      nextHours = DEFAULT_HOURS;
+    } else {
+      nextHours = 0;
+    }
     const next: AttendanceCellData = {
       ...prev,
       status: nextStatus,
-      hours: nextStatus === 'present' ? (num(prev.hours) > 0 ? num(prev.hours) : std) : 0,
+      hours: nextHours,
       manual: true,
     };
     await applyCell(group, empId, date, next);
