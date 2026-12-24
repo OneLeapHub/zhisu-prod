@@ -18,7 +18,7 @@ type ViewMode = 'calendar' | 'week' | 'summary';
 
 const GROUP_META: Record<GroupKey, { label: string; short: string; defaultStd: number }> = {
   mgmt: { label: '管理技术支持岗', short: '管理技术支持岗', defaultStd: 12 },
-  worker: { label: '注塑打槽工', short: '注塑打槽工', defaultStd: 12 },
+  worker: { label: '注塑打击工', short: '注塑打击工', defaultStd: 12 },
 };
 const DEFAULT_HOURS = 12;
 const HOUR_PRESETS = [0, 6, 12];
