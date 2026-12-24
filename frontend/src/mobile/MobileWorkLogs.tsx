@@ -214,7 +214,7 @@ export default function MobileWorkLogs() {
                 <div className="m-worklog-start">
                   <div>
                     <b>是否开工</b>
-                    <span>{r.started ? '点击按钮可取消开工' : '点击按钮标记已开工'}</span>
+                    <span>{r.started ? '点击按钮可取消开工' : '点击按钮确认开工'}</span>
                   </div>
                   <button
                     type="button"
@@ -225,7 +225,7 @@ export default function MobileWorkLogs() {
                     })}
                   >
                     {r.started && <CheckOutlined />}
-                    {r.started ? '已开工' : '未开工'}
+                    {r.started ? '已开工' : '确认开工'}
                   </button>
                 </div>
                 {r.started && (

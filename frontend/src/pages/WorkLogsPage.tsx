@@ -206,20 +206,20 @@ export default function WorkLogsPage() {
                 ),
               },
               {
-                title: '是否开工', width: 96, align: 'center',
+                title: '是否开工', width: 110, align: 'center',
                 render: (_: any, r: WorkLogRow, idx: number) => (
                   <Button
                     size="small"
                     type={r.started ? 'primary' : 'default'}
                     disabled={!canEdit}
-                    title={r.started ? '点击改为未开工' : '点击标记为已开工'}
-                    style={{ minWidth: 72 }}
+                    title={r.started ? '点击改为未开工' : '点击确认开工'}
+                    style={{ minWidth: 88 }}
                     onClick={() => patch(idx, {
                       started: !r.started,
                       startTime: !r.started && !r.startTime ? dayjs().format('HH:mm') : r.startTime,
                     })}
                   >
-                    {r.started ? '已开工' : '未开工'}
+                    {r.started ? '已开工' : '确认开工'}
                   </Button>
                 ),
               },
