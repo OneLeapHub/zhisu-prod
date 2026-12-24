@@ -10,6 +10,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth';
 import type { PlanItem, PlanWo, ProductionPlan, QtyChange } from '../types';
 import { fmtDateTime, num } from '../utils/format';
+import { saveRevokedDraft } from '../utils/revokedDraft';
 
 const REASONS = ['订单追加', '订单减少', '插单调整', '机台产能调整', '物料异常', '其他'];
 
@@ -166,10 +167,13 @@ export default function MobilePlans() {
   };
 
   const revokeToday = async () => {
+    const revokedItems = items.map((it) => ({ ...it, planStatus: '草稿' }));
+    const revokedPlanNo = plan?.planNo || '';
     try {
       await api.post('/production-plans/revoke-today', { date });
-      message.success('当日计划已撤销');
-      await load();
+      saveRevokedDraft(date, revokedPlanNo, revokedItems);
+      message.success('当日计划已撤销，已退回排产编制');
+      navigate('/planning', { state: { date } });
     } catch {
       // 拦截器提示
     }

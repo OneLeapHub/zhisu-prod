@@ -1092,6 +1092,7 @@ body:has(.m-boot) {
 .m-panel-empty .m-empty-icon { margin-bottom: 8px; }
 .m-panel-empty p { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--m-text-2); }
 .m-panel-empty span { font-size: 11px; color: var(--m-text-3); line-height: 1.5; margin-bottom: 14px; }
+.m-plan-base-tip.revoked { background: #f5efe0; color: #7b5c24; }
 .m-plan-base-tip {
   display: flex;
   align-items: flex-start;

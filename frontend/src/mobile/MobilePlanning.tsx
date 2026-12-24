@@ -1,14 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Spin, message } from 'antd';
 import {
   LeftOutlined, RightOutlined, CloseOutlined, DeleteOutlined, PlusOutlined,
   MinusOutlined, InboxOutlined, ProjectOutlined, CheckOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import type { PlanItem, PlanWo, ProductionPlan } from '../types';
 import { num } from '../utils/format';
+import { clearRevokedDraft, readRevokedDraft } from '../utils/revokedDraft';
 
 const MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
 const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
@@ -23,10 +24,12 @@ const newRowId = () => `pi_${Date.now().toString(36)}${Math.floor(Math.random() 
 
 export default function MobilePlanning() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [date, setDate] = useState('2026-12-22');
   const [baseDate, setBaseDate] = useState('2026-12-22');
   const [planWos, setPlanWos] = useState<PlanWo[]>([]);
   const [planNo, setPlanNo] = useState('');
+  const [revokedNo, setRevokedNo] = useState('');
   const [draft, setDraft] = useState<PlanItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -44,8 +47,24 @@ export default function MobilePlanning() {
         api.get<ProductionPlan>('/production-plans', { params: { date: d } }),
       ]);
       setPlanWos(wos || []);
-      setPlanNo(plan?.planNo || '');
-      setDraft((plan?.items || []).map((it) => ({ ...it, remark: it.remark || '', planStatus: '草稿' })));
+      const publishedItems = plan?.items || [];
+      if (publishedItems.length > 0) {
+        clearRevokedDraft(d);
+        setPlanNo(plan?.planNo || '');
+        setRevokedNo('');
+        setDraft(publishedItems.map((it) => ({ ...it, remark: it.remark || '', planStatus: '草稿' })));
+      } else {
+        const revoked = readRevokedDraft(d);
+        if (revoked && revoked.items.length > 0) {
+          setPlanNo('');
+          setRevokedNo(revoked.planNo || '');
+          setDraft(revoked.items.map((it) => ({ ...it, remark: it.remark || '', planStatus: '草稿' })));
+        } else {
+          setPlanNo('');
+          setRevokedNo('');
+          setDraft([]);
+        }
+      }
     } catch {
       message.error('排产数据加载失败');
     } finally {
@@ -53,18 +72,22 @@ export default function MobilePlanning() {
     }
   };
 
+  const dateRef = useRef(date);
+  useEffect(() => { dateRef.current = date; }, [date]);
+
   useEffect(() => {
-    const init = () => {
-      api.get('/bootstrap').then((b: any) => {
-        const d = b?.today || '2026-12-22';
-        setBaseDate(d);
-        setDate(d);
-        load(d);
-      }).catch(() => load(date));
-    };
-    init();
-    window.addEventListener('zhisu:refresh', init);
-    return () => window.removeEventListener('zhisu:refresh', init);
+    const navDate = (location.state as { date?: string } | null)?.date;
+    api.get('/bootstrap').then((b: any) => {
+      const today = b?.today || '2026-12-22';
+      const d = navDate || today;
+      setBaseDate(today);
+      setDate(d);
+      load(d);
+      if (navDate) navigate(location.pathname, { replace: true, state: null });
+    }).catch(() => load(navDate || date));
+    const onRefresh = () => { load(dateRef.current); };
+    window.addEventListener('zhisu:refresh', onRefresh);
+    return () => window.removeEventListener('zhisu:refresh', onRefresh);
   }, []);
 
   useEffect(() => {
@@ -138,7 +161,9 @@ export default function MobilePlanning() {
   };
 
   const removeWo = (woNo: string) => {
-    setDraft((prev) => prev.filter((it) => it.woNo !== woNo));
+    const next = draft.filter((it) => it.woNo !== woNo);
+    setDraft(next);
+    if (!next.length) { clearRevokedDraft(date); setRevokedNo(''); }
     message.info('已移出编制计划');
   };
 
@@ -147,7 +172,9 @@ export default function MobilePlanning() {
   };
 
   const removeRow = (rowId: string) => {
-    setDraft((prev) => prev.filter((it) => it.rowId !== rowId));
+    const next = draft.filter((it) => it.rowId !== rowId);
+    setDraft(next);
+    if (!next.length) { clearRevokedDraft(date); setRevokedNo(''); }
   };
 
   const registerMachineStatus = () => {
@@ -184,6 +211,8 @@ export default function MobilePlanning() {
     setPublishing(true);
     try {
       const res = await api.post<ProductionPlan>('/production-plans/publish', { planDate: date, items: draft });
+      clearRevokedDraft(date);
+      setRevokedNo('');
       message.success(`生产计划发布成功：${res?.planNo || ''}`);
       setSheetOpen(false);
       dispatchDraftCount(0);
@@ -351,7 +380,7 @@ export default function MobilePlanning() {
               </div>
               <div className="m-panel-sub">
                 排产日期 {date} · {isToday ? '今天' : WEEK[dateObj.day()]}
-                {planNo ? ` · 基于 ${planNo} 修改` : ''}
+                {planNo ? ` · 基于 ${planNo} 修改` : (revokedNo ? ` · 已撤销 ${revokedNo}` : '')}
               </div>
             </div>
             <div className="m-panel-head-ops">
@@ -384,6 +413,11 @@ export default function MobilePlanning() {
                 {planNo && (
                   <div className="m-plan-base-tip">
                     <WarningOutlined /> 当前日期已有计划 {planNo}，修改后发布将更新该计划
+                  </div>
+                )}
+                {!planNo && revokedNo && (
+                  <div className="m-plan-base-tip revoked">
+                    <WarningOutlined /> 已撤销计划 {revokedNo} 的明细已退回草稿，可修改后重新发布（会生成新计划单号）
                   </div>
                 )}
                 {woRows.map((it, idx) => {

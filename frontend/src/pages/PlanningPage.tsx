@@ -2,19 +2,22 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, Input, Select, InputNumber, message, Empty, Spin, Popconfirm, Modal, Descriptions } from 'antd';
 import { PlusOutlined, SyncOutlined, SendOutlined, DeleteOutlined, ReloadOutlined, ProjectOutlined, CalendarOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import type { PlanItem, PlanWo, ProductionPlan } from '../types';
 import { num, fmtDateTime } from '../utils/format';
+import { clearRevokedDraft, readRevokedDraft } from '../utils/revokedDraft';
 
 const MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
 const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
 
 export default function PlanningPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [date, setDate] = useState('2026-12-22');
   const [planWos, setPlanWos] = useState<PlanWo[]>([]);
   const [planNo, setPlanNo] = useState('');
+  const [revokedNo, setRevokedNo] = useState('');
   const [draft, setDraft] = useState<PlanItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -35,20 +38,39 @@ export default function PlanningPage() {
         api.get<ProductionPlan>('/production-plans', { params: { date: d } }),
       ]);
       setPlanWos(wos || []);
-      setPlanNo(plan?.planNo || '');
-      setDraft((plan?.items || []).map((it) => ({ ...it, planStatus: '草稿' })));
+      const publishedItems = plan?.items || [];
+      if (publishedItems.length > 0) {
+        clearRevokedDraft(d);
+        setPlanNo(plan?.planNo || '');
+        setRevokedNo('');
+        setDraft(publishedItems.map((it) => ({ ...it, planStatus: '草稿' })));
+      } else {
+        const revoked = readRevokedDraft(d);
+        if (revoked && revoked.items.length > 0) {
+          setPlanNo('');
+          setRevokedNo(revoked.planNo || '');
+          setDraft(revoked.items.map((it) => ({ ...it, planStatus: '草稿' })));
+        } else {
+          setPlanNo('');
+          setRevokedNo('');
+          setDraft([]);
+        }
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    const navDate = (location.state as { date?: string } | null)?.date;
     api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
-      setBaseDate(d);
+      const today = b?.today || '2026-12-22';
+      const d = navDate || today;
+      setBaseDate(today);
       setDate(d);
       load(d);
-    }).catch(() => load(date));
+      if (navDate) navigate(location.pathname, { replace: true, state: null });
+    }).catch(() => load(navDate || date));
   }, []);
 
   const draftWoSet = useMemo(() => new Set(draft.map((d) => d.woNo)), [draft]);
@@ -126,6 +148,8 @@ export default function PlanningPage() {
     setPublishing(true);
     try {
       const res = await api.post<ProductionPlan>('/production-plans/publish', { planDate: date, items: draft });
+      clearRevokedDraft(date);
+      setRevokedNo('');
       message.success(`生产计划发布成功：${res?.planNo || ''}`);
       navigate('/plans');
     } finally {
@@ -188,7 +212,7 @@ export default function PlanningPage() {
           <h1 className="page-title">排产编制</h1>
           <div className="page-sub">
             选择日期 → 从可用工单加入草稿 → 分配机台与机台状态 → 发布生产计划
-            {planNo ? ` · 当前已有计划 ${planNo}` : ' · 当前日期尚未发布计划'}
+            {planNo ? ` · 当前已有计划 ${planNo}` : (revokedNo ? ` · 已撤销计划 ${revokedNo}，内容已退回草稿` : ' · 当前日期尚未发布计划')}
           </div>
         </div>
         <Space wrap>
@@ -278,10 +302,11 @@ export default function PlanningPage() {
               <div className="draft-sub">
                 用于编排、调整待发布的生产计划草稿 · 支持调整计划日期、机台分配与备注
                 {planNo && <Tag color="blue" style={{ marginLeft: 8 }}>基于已发布计划 {planNo} 修改，重新发布将覆盖</Tag>}
+                {!planNo && revokedNo && <Tag color="orange" style={{ marginLeft: 8 }}>已撤销计划 {revokedNo}，已退回草稿，可调整后重新发布</Tag>}
               </div>
             </div>
             <Space wrap>
-              <Popconfirm title="重置当前草稿？" description="不影响已发布计划，重置后可重新编排" onConfirm={() => { setDraft([]); message.success('草稿已重置'); }}>
+              <Popconfirm title="重置当前草稿？" description="不影响已发布计划，重置后可重新编排" onConfirm={() => { setDraft([]); setRevokedNo(''); clearRevokedDraft(date); message.success('草稿已重置'); }}>
                 <Button icon={<ReloadOutlined />} disabled={!draft.length}>重置</Button>
               </Popconfirm>
               <Button type="primary" icon={<SendOutlined />} onClick={publish} loading={publishing}>发布计划</Button>
@@ -476,6 +501,11 @@ export default function PlanningPage() {
           {planNo && (
             <div style={{ marginTop: 8, color: '#7a8d9a', fontSize: 12 }}>
               提示：草稿已载入该日期已发布计划明细，可直接修改机台/数量后重新发布。
+            </div>
+          )}
+          {!planNo && revokedNo && (
+            <div style={{ marginTop: 8, color: '#9a7a3c', fontSize: 12 }}>
+              提示：已撤销计划 {revokedNo} 的明细已全部退回草稿，可修改后重新发布，发布成功会生成新的计划单号。
             </div>
           )}
         </div>

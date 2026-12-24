@@ -2,15 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, Modal, Form, InputNumber, Input, Select, Drawer, Popconfirm, message, Empty, Spin, Descriptions } from 'antd';
 import { EditOutlined, HistoryOutlined, ReloadOutlined, RollbackOutlined, DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
 import type { PlanItem, PlanWo, ProductionPlan, QtyChange } from '../types';
 import { exportExcel, fmtDateTime, num } from '../utils/format';
+import { saveRevokedDraft } from '../utils/revokedDraft';
 
 const REASONS = ['订单追加', '订单减少', '插单调整', '机台产能调整', '物料异常', '其他'];
 
 export default function PlansPage() {
   const { hasRole } = useAuth();
+  const navigate = useNavigate();
   const canEdit = hasRole('SUPERVISOR', 'ADMIN');
   const [date, setDate] = useState('2026-12-22');
   const [plan, setPlan] = useState<ProductionPlan | null>(null);
@@ -121,10 +124,13 @@ export default function PlansPage() {
   };
 
   const revokeToday = async () => {
+    const revokedItems = items.map((it) => ({ ...it, planStatus: '草稿' }));
+    const revokedPlanNo = plan?.planNo || '';
     try {
       await api.post('/production-plans/revoke-today', { date });
-      message.success('当日计划已撤销');
-      await load();
+      saveRevokedDraft(date, revokedPlanNo, revokedItems);
+      message.success('当日计划已撤销，已退回排产编制');
+      navigate('/planning', { state: { date } });
     } catch {
       // ignore
     }
