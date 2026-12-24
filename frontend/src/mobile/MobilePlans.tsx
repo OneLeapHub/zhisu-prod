@@ -1,40 +1,80 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DatePicker, Spin, Modal, Input, InputNumber, Select, message, Popconfirm } from 'antd';
+import { Modal, Spin, message, Popconfirm } from 'antd';
 import {
-  LeftOutlined, RightOutlined, ReloadOutlined, DownloadOutlined,
-  EditOutlined, HistoryOutlined, RollbackOutlined, CalendarOutlined,
+  LeftOutlined, RightOutlined, EditOutlined, InboxOutlined,
+  CloseOutlined, PlusOutlined, RollbackOutlined, CheckOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
 import type { PlanItem, ProductionPlan, QtyChange } from '../types';
-import { exportExcel, fmtDateTime, num } from '../utils/format';
+import { fmtDateTime, num } from '../utils/format';
 
 const REASONS = ['订单追加', '订单减少', '插单调整', '机台产能调整', '物料异常', '其他'];
 
+const STATUS_CLASS: Record<string, string> = {
+  '生产': 'st-green',
+  '流水线': 'st-blue',
+  '待调机': 'st-amber',
+  '待换模': 'st-orange',
+  '待换状态': 'st-violet',
+  '待计划': 'st-gray',
+  '待人': 'st-amber',
+  '修模': 'st-red',
+  '修模堵孔飞边': 'st-red',
+  '修模前膜热流道': 'st-red',
+};
+
+const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
 export default function MobilePlans() {
   const { hasRole } = useAuth();
+  const navigate = useNavigate();
   const canEdit = hasRole('SUPERVISOR', 'ADMIN');
   const [date, setDate] = useState('2026-12-22');
   const [today, setToday] = useState('2026-12-22');
   const [plan, setPlan] = useState<ProductionPlan | null>(null);
   const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [changesMap, setChangesMap] = useState<Record<string, QtyChange[]>>({});
   const [changeOpen, setChangeOpen] = useState(false);
   const [currentItem, setCurrentItem] = useState<PlanItem | null>(null);
   const [delta, setDelta] = useState<number>(0);
   const [reason, setReason] = useState('订单追加');
   const [remark, setRemark] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyRows, setHistoryRows] = useState<QtyChange[]>([]);
-  const [historyTitle, setHistoryTitle] = useState('');
+
+  const loadChanges = async (d: string, list: PlanItem[]) => {
+    const changed = list.filter((it) => num(it.qty) !== num(it.reqQty));
+    if (!changed.length) {
+      setChangesMap({});
+      return;
+    }
+    try {
+      const entries = await Promise.all(
+        changed.map(async (it) => {
+          const rows = await api.get<QtyChange[]>(`/production-plans/by-date/${d}/items/${it.rowId}/qty-changes`)
+            .catch(() => [] as QtyChange[]);
+          const sorted = [...(rows || [])].sort((a, b) => (a.id || 0) - (b.id || 0));
+          return [it.rowId, sorted] as const;
+        }),
+      );
+      const map: Record<string, QtyChange[]> = {};
+      entries.forEach(([rid, rows]) => { if (rows.length) map[rid] = rows; });
+      setChangesMap(map);
+    } catch {
+      setChangesMap({});
+    }
+  };
 
   const load = async (d = date) => {
     setLoading(true);
     try {
       const data = await api.get<ProductionPlan>('/production-plans', { params: { date: d } });
       setPlan(data);
+      setOpen(true);
+      await loadChanges(d, data?.items || []);
     } catch {
       message.error('计划加载失败');
     } finally {
@@ -43,30 +83,45 @@ export default function MobilePlans() {
   };
 
   useEffect(() => {
-    api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
-      setToday(d);
-      setDate(d);
-      load(d);
-    }).catch(() => load(date));
+    const init = () => {
+      api.get('/bootstrap').then((b: any) => {
+        const d = b?.today || '2026-12-22';
+        setToday(d);
+        setDate(d);
+        load(d);
+      }).catch(() => load(date));
+    };
+    init();
+    window.addEventListener('zhisu:refresh', init);
+    return () => window.removeEventListener('zhisu:refresh', init);
   }, []);
 
   const items = plan?.items || [];
-  const stats = useMemo(() => {
-    const req = items.reduce((s, i) => s + num(i.reqQty), 0);
-    const qty = items.reduce((s, i) => s + num(i.qty), 0);
-    const changed = items.filter((i) => num(i.qty) !== num(i.reqQty)).length;
-    return { req, qty, changed, machines: new Set(items.map((i) => i.machine).filter((m) => m && m !== '未分配')).size };
-  }, [items]);
+  const isToday = date === today;
+  const dateObj = dayjs(date);
+  const dateLabel = isToday ? '今天' : WEEK[dateObj.day()];
+  const subLabel = isToday ? `${WEEK[dateObj.day()]} · 今天` : '点此回到今天';
 
   const switchDate = (d: string) => {
     setDate(d);
     load(d);
   };
 
+  const stats = useMemo(() => {
+    const workItems = items.filter((i) => i.woNo);
+    const machineRows = items.filter((i) => !i.woNo);
+    const qty = workItems.reduce((s, i) => s + num(i.qty), 0);
+    return {
+      workCount: workItems.length,
+      machineCount: machineRows.length,
+      qty,
+      machines: new Set(workItems.map((i) => i.machine).filter((m) => m && m !== '未分配')).size,
+    };
+  }, [items]);
+
   const openChange = (item: PlanItem) => {
     setCurrentItem(item);
-    setDelta(num(item.qty) - num(item.reqQty));
+    setDelta(0);
     setReason('订单追加');
     setRemark('');
     setChangeOpen(true);
@@ -75,7 +130,7 @@ export default function MobilePlans() {
   const submitChange = async () => {
     if (!currentItem) return;
     if (!delta) return message.warning('请输入非 0 的变更数量');
-    if (num(currentItem.reqQty) + num(delta) < 0) return message.warning('变更后的数量不能小于 0');
+    if (num(currentItem.qty) + num(delta) < 0) return message.warning('变更后的数量不能小于 0');
     setSubmitting(true);
     try {
       await api.post(`/production-plans/by-date/${date}/items/${currentItem.rowId}/qty-change`, {
@@ -86,20 +141,10 @@ export default function MobilePlans() {
       message.success('数量变更已保存并留痕');
       setChangeOpen(false);
       await load();
+    } catch {
+      // 拦截器提示
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const openHistory = async (item: PlanItem) => {
-    setHistoryTitle(`${item.machine} · ${item.name || '机台状态'}`);
-    setHistoryOpen(true);
-    setHistoryLoading(true);
-    try {
-      const rows = await api.get<QtyChange[]>(`/production-plans/by-date/${date}/items/${item.rowId}/qty-changes`);
-      setHistoryRows(rows || []);
-    } finally {
-      setHistoryLoading(false);
     }
   };
 
@@ -109,246 +154,225 @@ export default function MobilePlans() {
       message.success('当日计划已撤销');
       await load();
     } catch {
-      // ignore
+      // 拦截器提示
     }
-  };
-
-  const doExport = () => {
-    if (!items.length) return message.info('当前日期没有可导出的计划明细');
-    exportExcel(items.map((i) => ({
-      机台: i.machine,
-      机台状态: i.machineState,
-      工单号: i.woNo,
-      产品名称: i.name,
-      原料: i.material,
-      规格: i.spec,
-      需求数量: i.reqQty,
-      当前数量: i.qty,
-      变更数量: num(i.qty) - num(i.reqQty),
-      开工日期: i.startDate,
-      下达日期: i.releaseDate,
-      客户: i.customer,
-      销售: i.sales,
-      备注: i.remark,
-    })), `生产计划-${date}`, '生产计划');
   };
 
   return (
     <div className="m-page">
-      <div className="m-page-head">
-        <div>
-          <h1>生产计划</h1>
-          <p>{plan?.planNo ? `计划单 ${plan.planNo}` : '选择日期查看已发布计划'}</p>
-        </div>
-        <button type="button" className="m-icon-btn" onClick={() => load()}><ReloadOutlined /></button>
-      </div>
-
-      <div className="m-date-row">
-        <button type="button" className="m-date-arrow" onClick={() => switchDate(dayjs(date).subtract(1, 'day').format('YYYY-MM-DD'))}>
+      <div className="m-datebar">
+        <button type="button" className="m-date-arrow" aria-label="前一天" onClick={() => switchDate(dateObj.subtract(1, 'day').format('YYYY-MM-DD'))}>
           <LeftOutlined />
         </button>
-        <div className="m-date-picker-wrap">
-          <CalendarOutlined />
-          <DatePicker
-            value={dayjs(date)}
-            allowClear={false}
-            format="YYYY/MM/DD"
-            variant="borderless"
-            inputReadOnly
-            onChange={(d) => d && switchDate(d.format('YYYY-MM-DD'))}
+        <div className="m-date-main">
+          <div className="m-date-big">{dateObj.format('MM月DD日')}</div>
+          <div className="m-date-sub">{subLabel}</div>
+          <input
+            type="date"
+            className="m-date-native"
+            aria-label="选择日期"
+            value={date}
+            onChange={(e) => e.target.value && switchDate(e.target.value)}
           />
         </div>
-        <button type="button" className="m-date-arrow" onClick={() => switchDate(dayjs(date).add(1, 'day').format('YYYY-MM-DD'))}>
+        <button type="button" className="m-date-arrow" aria-label="后一天" onClick={() => switchDate(dateObj.add(1, 'day').format('YYYY-MM-DD'))}>
           <RightOutlined />
         </button>
       </div>
 
-      {date !== today && (
-        <button type="button" className="m-today-chip" onClick={() => switchDate(today)}>回到今天 {today.slice(5)}</button>
+      {!isToday && (
+        <div className="m-back-today-row">
+          <button type="button" className="m-chip-btn" onClick={() => switchDate(today)}>
+            回到今天 · {today}
+          </button>
+        </div>
       )}
-
-      <div className="m-stat-row">
-        <div className="m-stat-box">
-          <span>计划条数</span>
-          <b>{items.length}</b>
-        </div>
-        <div className="m-stat-box">
-          <span>需求合计</span>
-          <b>{stats.req.toLocaleString()}</b>
-        </div>
-        <div className="m-stat-box accent">
-          <span>当前合计</span>
-          <b>{stats.qty.toLocaleString()}</b>
-        </div>
-        <div className="m-stat-box">
-          <span>变更 / 机台</span>
-          <b>{stats.changed} / {stats.machines}</b>
-        </div>
-      </div>
-
-      <div className="m-toolbar-row">
-        <button type="button" className="m-soft-btn" onClick={doExport}><DownloadOutlined /> 导出计划</button>
-        {canEdit && items.length > 0 && (
-          <Popconfirm title="撤销当日已发布计划？" onConfirm={revokeToday}>
-            <button type="button" className="m-soft-btn danger"><RollbackOutlined /> 撤销当日计划</button>
-          </Popconfirm>
-        )}
-      </div>
 
       <Spin spinning={loading}>
         {!plan || items.length === 0 ? (
-          <div className="m-empty">
-            <div className="m-empty-icon"><CalendarOutlined /></div>
-            <div className="m-empty-title">当日暂无生产计划</div>
-            <div className="m-empty-desc">{canEdit ? '可以切换日期，或去排产编制定向发布计划' : '计划发布后会显示在这里'}</div>
+          <div className="m-empty m-empty-ref">
+            <div className="m-empty-icon"><InboxOutlined /></div>
+            <p>{isToday ? '今天' : dateLabel}（{date}）还没有已发布的生产计划</p>
+            {canEdit && isToday ? (
+              <button type="button" className="m-btn primary" onClick={() => navigate('/planning')}>
+                <PlusOutlined /> 编制新计划
+              </button>
+            ) : (
+              <p className="m-empty-sub">可点击上方日期栏切换其他日期查看</p>
+            )}
           </div>
         ) : (
-          <div className="m-card-list">
-            {items.map((it) => {
-              const req = num(it.reqQty);
-              const qty = num(it.qty);
-              const diff = qty - req;
-              return (
-                <article className={`m-plan-card ${!it.woNo ? 'status-card' : ''}`} key={it.rowId}>
-                  <div className="m-plan-card-top">
-                    <div className="m-machine-badge">{it.machine}</div>
-                    <div className="m-plan-card-title">
-                      <b>{it.woNo ? (it.name || it.woNo) : '机台状态登记'}</b>
-                      <span>{it.woNo || '不关联工单'}</span>
-                    </div>
-                    <span className="m-state-tag">{it.machineState || '—'}</span>
-                  </div>
-                  {it.woNo && (
-                    <>
-                      <div className="m-kv-grid">
-                        <div><span>物料</span><b>{it.material || '—'}</b></div>
-                        <div><span>客户</span><b>{it.customer || '—'}</b></div>
-                        <div><span>开工日期</span><b>{it.startDate || '—'}</b></div>
-                        <div><span>下达日期</span><b>{it.releaseDate || '—'}</b></div>
+          <>
+            <div className="m-list-meta">共 1 条已发布的生产计划</div>
+            <div className={`m-plan-ref ${open ? 'open' : ''}`}>
+              <button type="button" className="m-plan-sum" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+                <div className="m-plan-top">
+                  <span className="m-plan-no">{plan.planNo || '—'}</span>
+                  <span className="m-chip green">已发布</span>
+                  {isToday && canEdit && <span className="m-chip amber">当天可撤销</span>}
+                  <span className="m-plan-arrow"><RightOutlined /></span>
+                </div>
+                <div className="m-plan-meta">
+                  排产日期 {date}
+                  {' · '}
+                  {[stats.workCount ? `${stats.workCount} 条工单` : '', stats.machineCount ? `${stats.machineCount} 条机台登记` : ''].filter(Boolean).join(' + ') || '0 条'}
+                  {plan.publishedAt ? ` · 发布于 ${fmtDateTime(plan.publishedAt)}` : ''}
+                </div>
+                <div className="m-plan-preview">
+                  {items.slice(0, 3).map((it) => `${it.machine} · ${it.woNo || it.machineState}`).join('，')}
+                  {items.length > 3 ? ` 等 ${items.length} 条` : ''}
+                </div>
+              </button>
+
+              {open && (
+                <div className="m-plan-body">
+                  {items.map((it, idx) => {
+                    const isMachine = !it.woNo;
+                    const changes = changesMap[it.rowId] || [];
+                    const curQty = num(it.qty);
+                    const origQty = changes.length ? num(changes[0].beforeQty) : curQty;
+                    const isChanged = changes.length > 0 || curQty !== num(it.reqQty);
+                    return (
+                      <div className={`m-plan-item ${isMachine ? 'is-machine' : ''}`} key={it.rowId}>
+                        <div className="m-item-l1">
+                          <span className="m-item-seq">{idx + 1}</span>
+                          <span className="m-item-wo">{it.woNo || it.machine}</span>
+                          {!isMachine && <span className="m-item-machine">{it.machine}</span>}
+                          <span className={`st ${STATUS_CLASS[it.machineState] || 'st-gray'}`}>{it.machineState || '—'}</span>
+                          {isMachine && <span className="m-item-tag">机台登记</span>}
+                          {!isMachine && (
+                            isChanged ? (
+                              <span className="m-item-q changed">
+                                原 {num(origQty).toLocaleString()}<span className="ar">→</span>现 {curQty.toLocaleString()}
+                              </span>
+                            ) : (
+                              <span className="m-item-q">计划 {curQty.toLocaleString()}</span>
+                            )
+                          )}
+                        </div>
+                        {!isMachine && <div className="m-item-name">{it.name || '—'}</div>}
+                        {it.remark && <div className="m-item-rm">备注：{it.remark}</div>}
+                        {!isMachine && (
+                          <div className="m-item-ops">
+                            {canEdit ? (
+                              <button type="button" className="m-qc-btn" onClick={() => openChange(it)}>
+                                <EditOutlined /> 数量变更
+                              </button>
+                            ) : (
+                              <span className="m-item-qtip">只读查看</span>
+                            )}
+                            {changes.length ? (
+                              <span className="m-item-changed-t">
+                                已变更 {changes.length} 次 · 原数量 {num(origQty).toLocaleString()} 已保留
+                              </span>
+                            ) : (
+                              <span className="m-item-qtip">
+                                当前排产 {curQty.toLocaleString()} / 需求 {num(it.reqQty).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {!isMachine && changes.length > 0 && (
+                          <div className="m-qc-log">
+                            {changes.map((c, ci) => (
+                              <div className="m-qc-log-row" key={c.id || ci}>
+                                <div>
+                                  第 {changes.length - ci} 次 · 数量 <s>{num(c.beforeQty).toLocaleString()}</s>
+                                  <span className="to"> → </span>
+                                  <b>{num(c.afterQty).toLocaleString()}</b> · 原因：<b>{c.reason || '未填写'}</b>
+                                </div>
+                                {c.remark && <div>备注：{c.remark}</div>}
+                                <span className="m-qc-log-meta">
+                                  {c.changedAt ? fmtDateTime(c.changedAt) : '—'} · 操作人 {c.changedBy || '—'}（系统自动记录）
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div className="m-qty-compare">
-                        <div>
-                          <span>需求数量</span>
-                          <b>{req}</b>
-                        </div>
-                        <div>
-                          <span>当前计划</span>
-                          <b className={diff !== 0 ? 'changed' : ''}>{qty}</b>
-                        </div>
-                        <div>
-                          <span>变更差额</span>
-                          <b className={diff > 0 ? 'plus' : diff < 0 ? 'minus' : ''}>{diff > 0 ? `+${diff}` : diff}</b>
-                        </div>
-                      </div>
-                    </>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="m-plan-foot">
+                <span className="m-plan-foot-t">共 {items.length} 行{stats.qty > 0 ? ` · 计划 ${stats.qty.toLocaleString()}` : ''}</span>
+                <div className="m-plan-foot-ops">
+                  {canEdit && isToday && (
+                    <Popconfirm title="撤销当日已发布计划？" okText="确认撤销" cancelText="取消" onConfirm={revokeToday}>
+                      <button type="button" className="m-btn-line danger"><RollbackOutlined /> 撤销计划</button>
+                    </Popconfirm>
                   )}
-                  {(it.remark || it.customer) && it.woNo && (
-                    <div className="m-card-note">计划备注：{it.remark || '无'}</div>
+                  {canEdit && (
+                    <button type="button" className="m-btn-addrow" onClick={() => navigate('/planning')}>
+                      <PlusOutlined /> 新增计划
+                    </button>
                   )}
-                  {it.woNo && (
-                    <div className="m-card-actions">
-                      {canEdit ? (
-                        <button type="button" className="m-small-btn primary" onClick={() => openChange(it)}>
-                          <EditOutlined /> 调整数量
-                        </button>
-                      ) : (
-                        <span className="m-readonly-hint">只读查看</span>
-                      )}
-                      <button type="button" className="m-small-btn" onClick={() => openHistory(it)}>
-                        <HistoryOutlined /> 变更历史
-                      </button>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
+                </div>
+              </div>
+            </div>
+          </>
         )}
       </Spin>
 
       <Modal
         open={changeOpen}
-        title={currentItem ? `调整计划数量 · ${currentItem.name || currentItem.woNo}` : '调整计划数量'}
-        onCancel={() => setChangeOpen(false)}
+        title={null}
         footer={null}
         centered
         width="92%"
+        closable={false}
+        rootClassName="m-modal"
+        onCancel={() => setChangeOpen(false)}
       >
         {currentItem && (
-          <div className="m-form">
-            <div className="m-form-summary">
-              <span>{currentItem.machine} · {currentItem.woNo}</span>
-              <b>需求 {currentItem.reqQty} → 当前 {currentItem.qty}</b>
+          <div className="m-qc-sheet">
+            <div className="m-qc-head">
+              <div>
+                <div className="m-qc-kicker">排产数量变更 · 留痕可追溯</div>
+                <h3>{currentItem.woNo} · {currentItem.name || '未命名'}</h3>
+                <div className="m-qc-msub">{currentItem.machine} · {currentItem.machineState} · {date}</div>
+              </div>
+              <button type="button" className="m-sheet-close" onClick={() => setChangeOpen(false)}><CloseOutlined /></button>
             </div>
-            <label>
+            <div className="m-qc-cur">
+              <div><span>需求数量</span><b>{num(currentItem.reqQty).toLocaleString()}</b></div>
+              <div><span>当前排产</span><b>{num(currentItem.qty).toLocaleString()}</b></div>
+              <div><span>本次变更</span><b className={delta > 0 ? 'plus' : delta < 0 ? 'minus' : ''}>{delta > 0 ? `+${delta}` : delta}</b></div>
+            </div>
+            <label className="m-qc-field">
               <span>变更后数量</span>
-              <InputNumber
-                size="large"
-                min={0}
-                style={{ width: '100%' }}
-                value={num(currentItem.qty) + num(delta)}
-                onChange={(v) => setDelta(num(v) - num(currentItem.qty))}
-              />
+              <div className="m-qc-stepper">
+                <button type="button" onClick={() => setDelta((d) => d - 100)}>−100</button>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={num(currentItem.qty) + num(delta)}
+                  onChange={(e) => setDelta(num(e.target.value) - num(currentItem.qty))}
+                />
+                <button type="button" onClick={() => setDelta((d) => d + 100)}>+100</button>
+              </div>
             </label>
-            <label>
+            <div className="m-qc-field">
               <span>变更原因</span>
-              <Select
-                size="large"
-                style={{ width: '100%' }}
-                value={reason}
-                options={REASONS.map((r) => ({ label: r, value: r }))}
-                onChange={setReason}
-              />
-            </label>
-            <label>
-              <span>备注说明</span>
-              <Input.TextArea
-                rows={3}
-                placeholder="填写变更说明（选填）"
-                value={remark}
-                onChange={(e) => setRemark(e.target.value)}
-              />
-            </label>
-            <div className="m-form-preview">
-              本次变更：<b className={delta > 0 ? 'plus' : delta < 0 ? 'minus' : ''}>{delta > 0 ? `+${delta}` : delta}</b>
+              <div className="m-qc-chips">
+                {REASONS.map((r) => (
+                  <button type="button" key={r} className={`m-qc-chip ${reason === r ? 'active' : ''}`} onClick={() => setReason(r)}>
+                    {r}
+                  </button>
+                ))}
+              </div>
             </div>
-            <button type="button" className="m-primary-btn full" disabled={submitting} onClick={submitChange}>
-              {submitting ? '保存中…' : '保存变更'}
+            <label className="m-qc-field">
+              <span>备注说明（选填）</span>
+              <textarea rows={2} placeholder="填写变更依据或说明" value={remark} onChange={(e) => setRemark(e.target.value)} />
+            </label>
+            <div className="m-qc-warn">变更后会保留原数量，并自动记录时间与操作人。</div>
+            <button type="button" className="m-btn primary full" disabled={submitting} onClick={submitChange}>
+              <CheckOutlined /> {submitting ? '保存中…' : '确认变更并留痕'}
             </button>
           </div>
         )}
-      </Modal>
-
-      <Modal
-        open={historyOpen}
-        title={`变更历史 · ${historyTitle}`}
-        onCancel={() => setHistoryOpen(false)}
-        footer={null}
-        centered
-        width="92%"
-      >
-        <Spin spinning={historyLoading}>
-          {historyRows.length === 0 ? (
-            <div className="m-empty small">
-              <div className="m-empty-title">暂无变更记录</div>
-            </div>
-          ) : (
-            <div className="m-history-list">
-              {historyRows.map((h) => (
-                <div className="m-history-item" key={h.id}>
-                  <div className="m-history-top">
-                    <b className={h.deltaQty > 0 ? 'plus' : 'minus'}>{h.deltaQty > 0 ? `+${h.deltaQty}` : h.deltaQty}</b>
-                    <span>{h.reason || '未填写原因'}</span>
-                  </div>
-                  <div className="m-history-sub">
-                    {h.beforeQty} → {h.afterQty} · {h.changedBy || '—'} · {fmtDateTime(h.changedAt)}
-                  </div>
-                  {h.remark && <div className="m-history-note">{h.remark}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-        </Spin>
       </Modal>
     </div>
   );

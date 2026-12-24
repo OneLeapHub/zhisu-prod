@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Drawer } from 'antd';
+import { Drawer, message } from 'antd';
 import {
   AppstoreOutlined, ScheduleOutlined, ProjectOutlined, BarChartOutlined,
   FormOutlined, CalendarOutlined, ProfileOutlined, DatabaseOutlined,
-  LogoutOutlined, RightOutlined, CloseOutlined,
+  LogoutOutlined, RightOutlined, CloseOutlined, SyncOutlined, MenuOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../auth';
@@ -12,7 +12,7 @@ import { api } from '../api/client';
 const PAGE_TITLES: Record<string, string> = {
   '/dashboard': '工作台',
   '/plans': '生产计划',
-  '/planning': '排产编制',
+  '/planning': '编制计划',
   '/reports': '生产报表',
   '/worklogs': '报工记录',
   '/attendance': '考勤管理',
@@ -28,15 +28,51 @@ export default function MobileShell() {
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   const [today, setToday] = useState('2026-12-22');
+  const [syncing, setSyncing] = useState(false);
+  const [draftCount, setDraftCount] = useState(0);
+  const [showBoot, setShowBoot] = useState(() => {
+    try { return !sessionStorage.getItem('zhisu_m_boot'); } catch { return true; }
+  });
+  const [bootProgress, setBootProgress] = useState(0);
+  const [bootReady, setBootReady] = useState(false);
+  const [bootLeaving, setBootLeaving] = useState(false);
 
   useEffect(() => {
     api.get('/bootstrap').then((d: any) => d?.today && setToday(d.today)).catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    const onDraft = (e: Event) => setDraftCount(Number((e as CustomEvent).detail) || 0);
+    window.addEventListener('zhisu:draft-count', onDraft);
+    return () => window.removeEventListener('zhisu:draft-count', onDraft);
+  }, []);
+
+  useEffect(() => {
+    if (!showBoot) return;
+    const start = Date.now();
+    const t = window.setInterval(() => {
+      const pct = Math.min(100, Math.round(((Date.now() - start) / 1700) * 100));
+      setBootProgress(pct);
+      if (pct >= 100) {
+        setBootReady(true);
+        window.clearInterval(t);
+      }
+    }, 60);
+    return () => window.clearInterval(t);
+  }, [showBoot]);
+
+  const enterApp = () => {
+    setBootLeaving(true);
+    window.setTimeout(() => {
+      try { sessionStorage.setItem('zhisu_m_boot', '1'); } catch { /* ignore */ }
+      setShowBoot(false);
+    }, 480);
+  };
+
   const allItems: NavItem[] = [
     { key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> },
     { key: '/plans', label: '生产计划', icon: <ScheduleOutlined /> },
-    { key: '/planning', label: '排产编制', icon: <ProjectOutlined />, roles: ['SUPERVISOR', 'ADMIN'] },
+    { key: '/planning', label: '编制计划', icon: <ProjectOutlined />, roles: ['SUPERVISOR', 'ADMIN'] },
     { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> },
     { key: '/worklogs', label: '报工记录', icon: <FormOutlined />, roles: ['STAT', 'ADMIN'] },
     { key: '/attendance', label: '考勤管理', icon: <CalendarOutlined />, roles: ['STAT', 'ADMIN'] },
@@ -51,22 +87,25 @@ export default function MobileShell() {
   const tabs = useMemo(() => {
     const has = (k: string) => allowedItems.some((it) => it.key === k);
     const result: { key: string; label: string; icon: React.ReactNode }[] = [
-      { key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> },
-      { key: '/plans', label: '计划', icon: <ScheduleOutlined /> },
+      { key: '/plans', label: '生产计划', icon: <ScheduleOutlined /> },
     ];
-    if (has('/planning')) result.push({ key: '/planning', label: '排产', icon: <ProjectOutlined /> });
-    result.push({ key: '/reports', label: '报表', icon: <BarChartOutlined /> });
+    if (has('/planning')) {
+      result.push({ key: '/planning', label: '编制计划', icon: <ProjectOutlined /> });
+    }
+    result.push({ key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> });
+    result.push({ key: '/reports', label: '生产报表', icon: <BarChartOutlined /> });
     if (!has('/planning')) {
       result.push(has('/attendance')
         ? { key: '/attendance', label: '考勤', icon: <CalendarOutlined /> }
-        : { key: '/worklogs', label: '报工', icon: <FormOutlined /> });
+        : { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> });
     }
-    result.push({ key: '__more', label: '更多', icon: <AppstoreOutlined /> });
+    result.push({ key: '__more', label: '更多', icon: <MenuOutlined /> });
     return result.slice(0, 5);
   }, [allowedItems, hasRole]);
 
-  const title = PAGE_TITLES[location.pathname] || '智塑云';
+  const title = PAGE_TITLES[location.pathname] || '生产计划';
   const activeKey = tabs.some((t) => t.key === location.pathname) ? location.pathname : '__more';
+  const showSync = location.pathname === '/plans' || location.pathname === '/planning';
 
   const onTab = (key: string) => {
     if (key === '__more') {
@@ -81,21 +120,86 @@ export default function MobileShell() {
     navigate(key);
   };
 
+  const doSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      if (location.pathname === '/planning') {
+        const res = await api.post<any>('/plan-work-orders/sync');
+        message.success(`可用工单同步完成，共 ${res?.totalCount ?? 0} 条`);
+      } else {
+        const res = await api.post<any>('/work-orders/sync');
+        message.success(`工单同步完成，共 ${res?.totalCount ?? 0} 条`);
+      }
+      window.dispatchEvent(new CustomEvent('zhisu:refresh'));
+    } catch {
+      // 错误提示由请求拦截器处理
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  if (showBoot) {
+    return (
+      <div className={`m-boot ${bootLeaving ? 'leave' : ''}`}>
+        <div className={`m-boot-inner ${bootReady ? 'ready' : ''}`}>
+          <div className="m-boot-frame" aria-hidden="true" />
+          <div className="m-boot-content">
+            <div className="m-boot-mark" aria-hidden="true">
+              <svg viewBox="0 0 100 100" fill="none">
+                <circle cx="50" cy="50" r="46" stroke="#e6c48c" strokeWidth="1.5" />
+                <circle cx="50" cy="50" r="37" stroke="#9db6e0" strokeWidth="1.1" opacity=".55" />
+                <path d="M50 27 75 41v28L50 83 25 69V41Z" stroke="#f0d093" strokeWidth="1.7" />
+                <path d="M25 41l25 14 25-14" stroke="#f0d093" strokeWidth="1.7" />
+                <path d="M50 55v28" stroke="#f0d093" strokeWidth="1.7" />
+                <circle cx="50" cy="55" r="3.4" fill="#e6c48c" />
+              </svg>
+            </div>
+            <div className="m-boot-kicker">智塑云 · 注塑车间数字化</div>
+            <h1 className="m-boot-title">智塑云</h1>
+            <div className="m-boot-divider"><i /><span>◆</span><i /></div>
+            <div className="m-boot-sub">青金月白</div>
+            <div className="m-boot-slogan">让每一台机 · 每一张单 · 都清清楚楚</div>
+            <div className="m-boot-load">
+              <div className="m-boot-bar"><i style={{ width: `${bootProgress}%` }} /></div>
+              <div className="m-boot-load-t">LOADING · {bootProgress}%</div>
+            </div>
+            <button type="button" className={`m-boot-enter ${bootReady ? 'show' : ''}`} disabled={!bootReady} onClick={enterApp}>
+              进入系统
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="m-app">
       <header className="m-header">
-        <div className="m-brand" onClick={() => navigate('/dashboard')}>
-          <div className="m-logo">塑</div>
-          <div>
-            <div className="m-brand-name">智塑云</div>
-            <div className="m-brand-sub">{title}</div>
+        <div className="m-header-in">
+          <div className="m-brand" onClick={() => navigate('/plans')}>
+            <span className="m-brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z" />
+                <path d="M3 7l9 4.5L21 7" />
+                <path d="M12 11.5v10" />
+              </svg>
+            </span>
+            <h1>注塑车间</h1>
+            <span className="m-brand-sub">{title}</span>
           </div>
-        </div>
-        <div className="m-head-right">
-          <span className="m-date-pill">{today.slice(5)}</span>
-          <button className="m-avatar" type="button" onClick={() => setMoreOpen(true)} aria-label="打开更多菜单">
-            {user?.displayName?.slice(0, 1) || '我'}
-          </button>
+          <div className="m-head-right">
+            {showSync && (
+              <button type="button" className="m-top-btn" disabled={syncing} onClick={doSync}>
+                <SyncOutlined spin={syncing} />
+                <span>{syncing ? '同步中…' : '同步工单'}</span>
+              </button>
+            )}
+            <span className="m-date-pill">{today.slice(5)}</span>
+            <button className="m-avatar" type="button" onClick={() => setMoreOpen(true)} aria-label="打开更多菜单">
+              {user?.displayName?.slice(0, 1) || '我'}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -111,7 +215,12 @@ export default function MobileShell() {
             className={`m-tab ${activeKey === t.key ? 'active' : ''}`}
             onClick={() => onTab(t.key)}
           >
-            <span className="m-tab-icon">{t.icon}</span>
+            <span className="m-tab-icon">
+              {t.icon}
+              {t.key === '/planning' && draftCount > 0 && (
+                <i className="m-tab-badge">{draftCount}</i>
+              )}
+            </span>
             <span>{t.label}</span>
           </button>
         ))}
@@ -123,7 +232,7 @@ export default function MobileShell() {
         placement="bottom"
         height="auto"
         closable={false}
-        className="m-more-drawer"
+        rootClassName="m-more-drawer"
         styles={{ body: { padding: 0 } }}
       >
         <div className="m-sheet">

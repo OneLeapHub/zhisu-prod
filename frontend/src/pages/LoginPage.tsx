@@ -5,22 +5,24 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
 import type { LoginResult } from '../types';
+import { useIsMobile } from '../mobile/useIsMobile';
 
 export default function LoginPage() {
   const { login, token } = useAuth();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [feishuLoading, setFeishuLoading] = useState(false);
 
   React.useEffect(() => {
-    if (token) navigate('/dashboard', { replace: true });
-  }, [token, navigate]);
+    if (token) navigate(isMobile ? '/plans' : '/dashboard', { replace: true });
+  }, [token, navigate, isMobile]);
 
   const afterLogin = (result: LoginResult) => {
     login(result);
     message.success(`欢迎回来，${result.user.displayName}`);
-    navigate(result.user.role === 'STAT' ? '/reports' : '/dashboard', { replace: true });
+    navigate(result.user.role === 'STAT' ? '/reports' : (isMobile ? '/plans' : '/dashboard'), { replace: true });
   };
 
   const onFinish = async (values: { username: string; password: string }) => {

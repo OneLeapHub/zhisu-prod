@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DatePicker, Select, Input, InputNumber, Spin, message, Popconfirm } from 'antd';
+import { Modal, Spin, message } from 'antd';
 import {
-  PlusOutlined, SyncOutlined, ReloadOutlined, SearchOutlined,
-  DeleteOutlined, SendOutlined, ProjectOutlined, CalendarOutlined, DownOutlined,
+  LeftOutlined, RightOutlined, CloseOutlined, DeleteOutlined, PlusOutlined,
+  MinusOutlined, InboxOutlined, ProjectOutlined, CheckOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
@@ -12,6 +12,14 @@ import { num } from '../utils/format';
 
 const MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
 const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
+const STATUS_CLASS: Record<string, string> = {
+  '生产': 'st-green', '流水线': 'st-blue', '待调机': 'st-amber', '待换模': 'st-orange',
+  '待换状态': 'st-violet', '待计划': 'st-gray', '待人': 'st-amber', '修模': 'st-red',
+  '修模堵孔飞边': 'st-red', '修模前膜热流道': 'st-red',
+};
+const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+const newRowId = () => `pi_${Date.now().toString(36)}${Math.floor(Math.random() * 10000)}`;
 
 export default function MobilePlanning() {
   const navigate = useNavigate();
@@ -21,12 +29,10 @@ export default function MobilePlanning() {
   const [planNo, setPlanNo] = useState('');
   const [draft, setDraft] = useState<PlanItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [keyword, setKeyword] = useState('');
-  const [tab, setTab] = useState<'wos' | 'draft'>('wos');
-  const [regOpen, setRegOpen] = useState(false);
-  const [statusMachine, setStatusMachine] = useState('38#');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [detailWo, setDetailWo] = useState<PlanWo | null>(null);
+  const [statusMachine, setStatusMachine] = useState('');
   const [statusState, setStatusState] = useState('待调机');
   const [statusRemark, setStatusRemark] = useState('');
 
@@ -39,7 +45,7 @@ export default function MobilePlanning() {
       ]);
       setPlanWos(wos || []);
       setPlanNo(plan?.planNo || '');
-      setDraft((plan?.items || []).map((it) => ({ ...it, planStatus: '草稿' })));
+      setDraft((plan?.items || []).map((it) => ({ ...it, remark: it.remark || '', planStatus: '草稿' })));
     } catch {
       message.error('排产数据加载失败');
     } finally {
@@ -48,39 +54,64 @@ export default function MobilePlanning() {
   };
 
   useEffect(() => {
-    api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
-      setBaseDate(d);
-      setDate(d);
-      load(d);
-    }).catch(() => load(date));
+    const init = () => {
+      api.get('/bootstrap').then((b: any) => {
+        const d = b?.today || '2026-12-22';
+        setBaseDate(d);
+        setDate(d);
+        load(d);
+      }).catch(() => load(date));
+    };
+    init();
+    window.addEventListener('zhisu:refresh', init);
+    return () => window.removeEventListener('zhisu:refresh', init);
   }, []);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('zhisu:draft-count', { detail: draft.length }));
+  }, [draft.length]);
+
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [sheetOpen]);
+
   const draftWoSet = useMemo(() => new Set(draft.map((d) => d.woNo).filter(Boolean)), [draft]);
-  const filteredWos = useMemo(() => {
-    const kw = keyword.trim().toLowerCase();
-    if (!kw) return planWos;
-    return planWos.filter((w) => `${w.planWoNo} ${w.name} ${w.customer} ${w.material} ${w.mold}`.toLowerCase().includes(kw));
-  }, [planWos, keyword]);
+  const woRows = useMemo(() => draft.filter((it) => !!it.woNo), [draft]);
+  const machineRows = useMemo(() => draft.filter((it) => !it.woNo), [draft]);
+  const totalQty = useMemo(() => woRows.reduce((s, it) => s + num(it.qty), 0), [woRows]);
+  const assignedCount = useMemo(
+    () => new Set(woRows.map((it) => it.machine).filter((m) => m && m !== '未分配')).size,
+    [woRows],
+  );
 
-  const totalQty = draft.reduce((s, it) => s + num(it.qty), 0);
-  const workOrderCount = draft.filter((it) => !!it.woNo).length;
-  const machineCount = new Set(draft.map((it) => it.machine).filter((m) => m && m !== '未分配')).size;
-  const quickDates = useMemo(() => [
-    { label: '今天', value: baseDate },
-    { label: '明天', value: dayjs(baseDate).add(1, 'day').format('YYYY-MM-DD') },
-    { label: '后天', value: dayjs(baseDate).add(2, 'day').format('YYYY-MM-DD') },
-  ], [baseDate]);
+  const machineOptions = useMemo(() => {
+    const extra = Array.from(new Set([
+      ...machineRows.map((m) => m.machine),
+      ...woRows.map((m) => m.machine),
+    ].filter((m) => m && m !== '未分配')));
+    return [...MACHINES, ...extra.filter((m) => !MACHINES.includes(m))];
+  }, [machineRows, woRows]);
 
-  const switchDate = (ds: string) => {
-    setDate(ds);
-    load(ds);
+  const isToday = date === baseDate;
+  const dateObj = dayjs(date);
+  const dateLabel = isToday ? '今天' : WEEK[dateObj.day()];
+
+  const switchDate = (d: string) => {
+    setDate(d);
+    setSheetOpen(false);
+    load(d);
   };
 
   const addToDraft = (wo: PlanWo) => {
-    if (draftWoSet.has(wo.planWoNo)) return message.info('该工单已在计划草稿中');
+    if (draftWoSet.has(wo.planWoNo)) {
+      message.info('该工单已在编制计划中');
+      return;
+    }
     const item: PlanItem = {
-      rowId: `pi_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`,
+      rowId: newRowId(),
       woId: wo.planWoNo,
       woNo: wo.planWoNo,
       machine: '未分配',
@@ -98,37 +129,48 @@ export default function MobilePlanning() {
       customer: wo.customer,
       mold: wo.mold,
       process: wo.process,
-      remark: wo.remark,
+      remark: wo.planRemark || wo.remark || '',
       planStatus: '草稿',
     };
     setDraft((prev) => [...prev, item]);
-    message.success(`已加入计划草稿：${wo.name}`);
+    message.success({ content: `已加入编制计划：${wo.name}`, duration: 1.2 });
     if (navigator.vibrate) navigator.vibrate(15);
+  };
+
+  const removeWo = (woNo: string) => {
+    setDraft((prev) => prev.filter((it) => it.woNo !== woNo));
+    message.info('已移出编制计划');
   };
 
   const patchItem = (rowId: string, patch: Partial<PlanItem>) => {
     setDraft((prev) => prev.map((it) => (it.rowId === rowId ? { ...it, ...patch } : it)));
   };
 
+  const removeRow = (rowId: string) => {
+    setDraft((prev) => prev.filter((it) => it.rowId !== rowId));
+  };
+
   const registerMachineStatus = () => {
-    if (!statusMachine) return message.warning('请选择机台');
+    const m = statusMachine.trim();
+    if (!m) return message.warning('请填写机台号');
+    if (!statusState) return message.warning('请选择机台状态');
     const item: PlanItem = {
-      rowId: `pi_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`,
+      rowId: newRowId(),
       woId: '',
       woNo: '',
-      machine: statusMachine,
+      machine: m,
       machineState: statusState,
       name: '',
       material: '',
       qty: 0,
       reqQty: 0,
       planDate: date,
-      remark: statusRemark,
+      remark: statusRemark.trim(),
       planStatus: '草稿',
     };
     setDraft((prev) => [...prev, item]);
     setStatusRemark('');
-    message.success(`已登记 ${statusMachine} 状态：${statusState}`);
+    message.success(`已登记 ${m} · ${statusState}`);
   };
 
   const publish = async () => {
@@ -137,261 +179,412 @@ export default function MobilePlanning() {
     if (bad) return message.warning(`「${bad.name || '机台状态'}」尚未分配机台`);
     const noState = draft.find((it) => !it.machineState);
     if (noState) return message.warning(`「${noState.name || '机台状态'}」缺少机台状态`);
+    const badQty = draft.find((it) => it.woNo && num(it.qty) <= 0);
+    if (badQty) return message.warning(`「${badQty.name || badQty.woNo}」计划数量需大于 0`);
     setPublishing(true);
     try {
       const res = await api.post<ProductionPlan>('/production-plans/publish', { planDate: date, items: draft });
       message.success(`生产计划发布成功：${res?.planNo || ''}`);
+      setSheetOpen(false);
+      dispatchDraftCount(0);
       navigate('/plans');
+    } catch {
+      // 拦截器提示
     } finally {
       setPublishing(false);
     }
   };
 
-  const syncWos = async () => {
-    setSyncing(true);
-    try {
-      const res = await api.post<any>('/plan-work-orders/sync');
-      message.success(`可用工单同步完成，共 ${res?.totalCount ?? 0} 条`);
-      await load();
-    } finally {
-      setSyncing(false);
-    }
-  };
-
   return (
-    <div className="m-page">
-      <div className="m-page-head">
-        <div>
-          <h1>排产编制</h1>
-          <p>{planNo ? `基于已发布计划 ${planNo} 修改` : '编排、调整待发布的生产计划'}</p>
-        </div>
-        <button type="button" className="m-icon-btn" onClick={() => load()}><ReloadOutlined /></button>
-      </div>
-
-      <div className="m-planning-date">
-        <div className="m-date-picker-wrap compact">
-          <CalendarOutlined />
-          <DatePicker
-            value={dayjs(date)}
-            allowClear={false}
-            format="YYYY/MM/DD"
-            variant="borderless"
-            inputReadOnly
-            onChange={(d) => d && switchDate(d.format('YYYY-MM-DD'))}
+    <div className="m-page m-planning-page">
+      <div className="m-datebar">
+        <button type="button" className="m-date-arrow" aria-label="前一天" onClick={() => switchDate(dateObj.subtract(1, 'day').format('YYYY-MM-DD'))}>
+          <LeftOutlined />
+        </button>
+        <div className="m-date-main">
+          <div className="m-date-big">{dateObj.format('MM月DD日')}</div>
+          <div className="m-date-sub">{isToday ? `${WEEK[dateObj.day()]} · 排产编制` : `排产编制 · ${WEEK[dateObj.day()]}`}</div>
+          <input
+            type="date"
+            className="m-date-native"
+            aria-label="选择日期"
+            value={date}
+            onChange={(e) => e.target.value && switchDate(e.target.value)}
           />
         </div>
-        <div className="m-quick-dates">
-          {quickDates.map((q) => (
-            <button
-              key={q.value}
-              type="button"
-              className={`m-quick-date ${date === q.value ? 'active' : ''}`}
-              onClick={() => switchDate(q.value)}
-            >
-              {q.label} {dayjs(q.value).format('M/D')}
-            </button>
-          ))}
+        <button type="button" className="m-date-arrow" aria-label="后一天" onClick={() => switchDate(dateObj.add(1, 'day').format('YYYY-MM-DD'))}>
+          <RightOutlined />
+        </button>
+      </div>
+
+      <div className="m-reg-card">
+        <div className="m-reg-title">
+          <div>
+            <b>机台号与状态登记</b>
+            <span>不关联工单的机台，也可以在这里登记状态</span>
+          </div>
         </div>
-      </div>
-
-      <div className="m-planning-stats">
-        <span>工单 <b>{workOrderCount}</b> 项</span>
-        <span>计划合计 <b>{totalQty.toLocaleString()}</b> 件</span>
-        <span>机台 <b>{machineCount}</b> 台</span>
-      </div>
-
-      <div className="m-seg">
-        <button type="button" className={tab === 'wos' ? 'active' : ''} onClick={() => setTab('wos')}>
-          可用工单 <em>{filteredWos.length}</em>
-        </button>
-        <button type="button" className={tab === 'draft' ? 'active' : ''} onClick={() => setTab('draft')}>
-          计划草稿 <em>{draft.length}</em>
-        </button>
-      </div>
-
-      {tab === 'wos' && (
-        <Spin spinning={loading}>
-          <div className="m-search-row">
-            <div className="m-search-input">
-              <SearchOutlined />
-              <input
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜索工单号 / 产品 / 客户"
-              />
-            </div>
-            <button type="button" className="m-icon-btn" onClick={syncWos} disabled={syncing}>
-              <SyncOutlined spin={syncing} />
+        <div className="m-reg-form">
+          <div className="m-reg-row">
+            <input
+              list="m-machine-list"
+              placeholder="机台号，如 38#"
+              value={statusMachine}
+              onChange={(e) => setStatusMachine(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') registerMachineStatus(); }}
+            />
+            <datalist id="m-machine-list">
+              {machineOptions.map((m) => <option value={m} key={m} />)}
+            </datalist>
+            <select value={statusState} onChange={(e) => setStatusState(e.target.value)} aria-label="机台状态">
+              {STATES.map((s) => <option value={s} key={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="m-reg-row">
+            <input
+              className="grow"
+              placeholder="备注（选填，如：下午修模 2h）"
+              value={statusRemark}
+              onChange={(e) => setStatusRemark(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') registerMachineStatus(); }}
+            />
+            <button type="button" className="m-btn primary" onClick={registerMachineStatus}>
+              加入
             </button>
           </div>
-          <div className="m-tip-banner">点击产品名称或「加入草稿」即可加入本日计划</div>
-          {filteredWos.length === 0 ? (
-            <div className="m-empty">
-              <div className="m-empty-icon"><ProjectOutlined /></div>
-              <div className="m-empty-title">暂无可用工单</div>
-              <div className="m-empty-desc">可点击右上角同步金蝶工单</div>
+        </div>
+        {machineRows.length > 0 && (
+          <div className="m-reg-chips">
+            <span className="m-reg-chips-label">已登记机台</span>
+            {machineRows.map((m) => (
+              <span className="m-reg-chip" key={m.rowId}>
+                <b>{m.machine}</b>
+                <span className={`st ${STATUS_CLASS[m.machineState] || 'st-gray'}`}>{m.machineState}</span>
+                <button type="button" aria-label="移除机台登记" onClick={() => removeRow(m.rowId)}>
+                  <CloseOutlined />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Spin spinning={loading}>
+        <div className="m-wo-panel">
+          <div className="m-wo-head">
+            <div className="m-wo-title">
+              <h3>待排工单</h3>
+              <span className="m-wo-count">{planWos.length}</span>
+            </div>
+            <p>点击工单号看详情 · 点击整行或 + 加入编制计划</p>
+          </div>
+          <div className="m-wo-table-head">
+            <span>工单号</span>
+            <span>品名</span>
+            <span>需求</span>
+            <span>开工</span>
+            <span>下达</span>
+            <span />
+          </div>
+          {planWos.length === 0 ? (
+            <div className="m-empty m-empty-ref small">
+              <div className="m-empty-icon"><InboxOutlined /></div>
+              <p>暂无待排工单</p>
+              <p className="m-empty-sub">可点右上角「同步工单」从金蝶同步</p>
             </div>
           ) : (
-            <div className="m-card-list">
-              {filteredWos.map((wo) => {
+            <div className="m-wo-rows">
+              {planWos.map((wo) => {
                 const added = draftWoSet.has(wo.planWoNo);
                 return (
-                  <article className={`m-wo-card ${added ? 'added' : ''}`} key={wo.planWoNo}>
-                    <div className="m-wo-top">
-                      <span className="m-wo-no">{wo.planWoNo}</span>
-                      <span className="m-qty-pill">{wo.qty} 件</span>
-                    </div>
-                    <button type="button" className="m-wo-name" onClick={() => addToDraft(wo)}>
-                      {wo.name}
-                    </button>
-                    <div className="m-kv-grid two">
-                      <div><span>物料</span><b>{wo.material || '—'}</b></div>
-                      <div><span>客户</span><b>{wo.customer || '—'}</b></div>
-                      <div><span>开工日期</span><b>{wo.startDate || '—'}</b></div>
-                      <div><span>下达日期</span><b>{wo.releaseDate || '—'}</b></div>
-                    </div>
+                  <div
+                    key={wo.planWoNo}
+                    className={`m-wo-row ${added ? 'added' : ''}`}
+                    onClick={() => { if (!added) addToDraft(wo); }}
+                  >
                     <button
                       type="button"
-                      className={`m-add-btn ${added ? 'done' : ''}`}
-                      disabled={added}
-                      onClick={() => addToDraft(wo)}
+                      className="m-wo-no-btn"
+                      onClick={(e) => { e.stopPropagation(); setDetailWo(wo); }}
                     >
-                      <PlusOutlined /> {added ? '已加入草稿' : '加入草稿'}
+                      {wo.planWoNo}
                     </button>
-                  </article>
+                    <span className="m-wo-name-cell" title={wo.name}>{wo.name || '—'}</span>
+                    <span className="m-wo-qty">{num(wo.qty).toLocaleString()}</span>
+                    <span className="m-wo-date">{wo.startDate ? wo.startDate.slice(5) : '—'}</span>
+                    <span className="m-wo-date">{wo.releaseDate ? wo.releaseDate.slice(5) : '—'}</span>
+                    <button
+                      type="button"
+                      className={`m-wo-plus ${added ? 'added' : ''}`}
+                      aria-label={added ? `移出 ${wo.planWoNo}` : `加入 ${wo.planWoNo}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (added) removeWo(wo.planWoNo);
+                        else addToDraft(wo);
+                      }}
+                    >
+                      {added ? <MinusOutlined /> : <PlusOutlined />}
+                    </button>
+                  </div>
                 );
               })}
             </div>
           )}
-        </Spin>
-      )}
+        </div>
+      </Spin>
 
-      {tab === 'draft' && (
-        <div className="m-draft-tab">
-          <div className="m-reg-card">
-            <button type="button" className="m-reg-head" onClick={() => setRegOpen((v) => !v)}>
-              <div>
-                <b>机台号与状态登记</b>
-                <span>不关联工单的机台状态（修模、换模等）</span>
-              </div>
-              <DownOutlined className={regOpen ? 'open' : ''} />
-            </button>
-            {regOpen && (
-              <div className="m-reg-body">
-                <div className="m-reg-grid">
-                  <label>
-                    <span>机台</span>
-                    <Select style={{ width: '100%' }} value={statusMachine} options={MACHINES.map((m) => ({ label: m, value: m }))} onChange={setStatusMachine} />
-                  </label>
-                  <label>
-                    <span>状态</span>
-                    <Select style={{ width: '100%' }} value={statusState} options={STATES.map((s) => ({ label: s, value: s }))} onChange={setStatusState} />
-                  </label>
-                </div>
-                <Input
-                  value={statusRemark}
-                  placeholder="备注（选填，如：下午修模 2h）"
-                  onChange={(e) => setStatusRemark(e.target.value)}
-                  onPressEnter={registerMachineStatus}
-                />
-                <button type="button" className="m-primary-btn full" onClick={registerMachineStatus}>
-                  <PlusOutlined /> 登记到草稿
-                </button>
-              </div>
-            )}
-          </div>
+      <button type="button" className="m-fab" onClick={() => setSheetOpen(true)}>
+        <ProjectOutlined />
+        <span>编制计划</span>
+        {draft.length > 0 && <i className="m-fab-badge">{draft.length}</i>}
+      </button>
 
-          {draft.length === 0 ? (
-            <div className="m-empty">
-              <div className="m-empty-icon"><ProjectOutlined /></div>
-              <div className="m-empty-title">当前日期暂未添加计划项</div>
-              <div className="m-empty-desc">
-                在「可用工单」中点击品名或加入草稿；<br />
-                也可先登记机台状态，或切换其他日期。
+      {sheetOpen && <div className="m-sheet-scrim" onClick={() => setSheetOpen(false)} />}
+      <section className={`m-plan-panel ${sheetOpen ? 'open' : ''}`} aria-hidden={!sheetOpen}>
+        <div className="m-plan-panel-in">
+          <div className="m-sheet-handle" />
+          <div className="m-panel-head">
+            <div>
+              <div className="m-panel-title">
+                <h3>编制计划</h3>
+                <span className="m-count-dot">{draft.length}</span>
+              </div>
+              <div className="m-panel-sub">
+                排产日期 {date} · {isToday ? '今天' : WEEK[dateObj.day()]}
+                {planNo ? ` · 基于 ${planNo} 修改` : ''}
               </div>
             </div>
-          ) : (
-            <>
-              <div className="m-card-list">
-                {draft.map((it) => (
-                  <article className={`m-draft-card ${!it.woNo ? 'status' : ''}`} key={it.rowId}>
-                    <div className="m-draft-top">
-                      <div className="m-machine-badge">{it.machine === '未分配' ? '待分配' : it.machine}</div>
-                      <div className="m-draft-title">
-                        <b>{it.woNo ? (it.name || it.woNo) : '机台状态登记'}</b>
-                        <span>{it.woNo || '不关联工单 · 仅登记状态'}</span>
+            <div className="m-panel-head-ops">
+              <button
+                type="button"
+                className="m-btn primary"
+                disabled={publishing || !draft.length}
+                onClick={publish}
+              >
+                {publishing ? '发布中…' : '发布计划'}
+              </button>
+              <button type="button" className="m-sheet-close" onClick={() => setSheetOpen(false)} aria-label="关闭">
+                <CloseOutlined />
+              </button>
+            </div>
+          </div>
+
+          <div className="m-panel-body">
+            {draft.length === 0 ? (
+              <div className="m-panel-empty">
+                <div className="m-empty-icon"><InboxOutlined /></div>
+                <p>编制计划还是空的</p>
+                <span>点击待排工单右侧的 + 加入计划，或先登记机台状态</span>
+                <button type="button" className="m-btn-line" onClick={() => setSheetOpen(false)}>
+                  去选工单
+                </button>
+              </div>
+            ) : (
+              <>
+                {planNo && (
+                  <div className="m-plan-base-tip">
+                    <WarningOutlined /> 当前日期已有计划 {planNo}，修改后发布将更新该计划
+                  </div>
+                )}
+                {woRows.map((it, idx) => {
+                  const unassigned = !it.machine || it.machine === '未分配';
+                  return (
+                    <div className="m-drow" key={it.rowId}>
+                      <div className="m-drow-top">
+                        <span className="m-drow-seq">{idx + 1}</span>
+                        <div className="m-drow-info">
+                          <b>{it.woNo}</b>
+                          <span>{it.name || '未命名产品'}</span>
+                        </div>
+                        <button type="button" className="m-drow-del" onClick={() => removeRow(it.rowId)} aria-label="删除">
+                          <DeleteOutlined />
+                        </button>
                       </div>
-                      <button type="button" className="m-icon-btn danger" onClick={() => setDraft((prev) => prev.filter((x) => x.rowId !== it.rowId))}>
+                      <div className="m-drow-grid">
+                        <label>
+                          <span>机台号</span>
+                          <select
+                            value={it.machine || '未分配'}
+                            className={unassigned ? 'warn' : ''}
+                            onChange={(e) => patchItem(it.rowId, { machine: e.target.value })}
+                          >
+                            <option value="未分配">未分配</option>
+                            {machineOptions.map((m) => <option value={m} key={m}>{m}</option>)}
+                          </select>
+                        </label>
+                        <label>
+                          <span>机台状态</span>
+                          <select
+                            value={it.machineState}
+                            onChange={(e) => patchItem(it.rowId, { machineState: e.target.value })}
+                          >
+                            {STATES.map((s) => <option value={s} key={s}>{s}</option>)}
+                          </select>
+                        </label>
+                        <label>
+                          <span>计划数量 <em>需求 {num(it.reqQty).toLocaleString()}</em></span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            value={it.qty}
+                            onChange={(e) => patchItem(it.rowId, { qty: num(e.target.value) })}
+                          />
+                        </label>
+                        <label className="full">
+                          <span>计划备注</span>
+                          <input
+                            value={it.remark || ''}
+                            placeholder="选填，如：优先排产 / 等料"
+                            onChange={(e) => patchItem(it.rowId, { remark: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+                {machineRows.map((it, idx) => (
+                  <div className="m-drow machine" key={it.rowId}>
+                    <div className="m-drow-top">
+                      <span className="m-drow-seq">{woRows.length + idx + 1}</span>
+                      <div className="m-drow-info">
+                        <b>{it.machine}</b>
+                        <span>机台状态登记 · 不关联工单</span>
+                      </div>
+                      <span className={`st ${STATUS_CLASS[it.machineState] || 'st-gray'}`}>{it.machineState}</span>
+                      <button type="button" className="m-drow-del" onClick={() => removeRow(it.rowId)} aria-label="删除">
                         <DeleteOutlined />
                       </button>
                     </div>
-
-                    <div className="m-draft-controls">
+                    <div className="m-drow-grid">
                       <label>
-                        <span>机台</span>
-                        <Select
+                        <span>机台号</span>
+                        <select
                           value={it.machine}
-                          status={!it.machine || it.machine === '未分配' ? 'error' : undefined}
-                          options={[{ label: '未分配', value: '未分配' }, ...MACHINES.map((m) => ({ label: m, value: m }))]}
-                          onChange={(v) => patchItem(it.rowId, { machine: v })}
-                        />
+                          onChange={(e) => patchItem(it.rowId, { machine: e.target.value })}
+                        >
+                          {machineOptions.map((m) => <option value={m} key={m}>{m}</option>)}
+                        </select>
                       </label>
                       <label>
                         <span>机台状态</span>
-                        <Select
+                        <select
                           value={it.machineState}
-                          options={STATES.map((s) => ({ label: s, value: s }))}
-                          onChange={(v) => patchItem(it.rowId, { machineState: v })}
+                          onChange={(e) => patchItem(it.rowId, { machineState: e.target.value })}
+                        >
+                          {STATES.map((s) => <option value={s} key={s}>{s}</option>)}
+                        </select>
+                      </label>
+                      <div className="m-drow-noqty">
+                        <span>计划数量</span>
+                        <b>不打产品</b>
+                      </div>
+                      <label className="full">
+                        <span>备注</span>
+                        <input
+                          value={it.remark || ''}
+                          placeholder="选填，如：下午修模 2h"
+                          onChange={(e) => patchItem(it.rowId, { remark: e.target.value })}
                         />
                       </label>
                     </div>
-
-                    {it.woNo && (
-                      <div className="m-draft-qty">
-                        <div>
-                          <span>需求 {it.reqQty}</span>
-                          <b>计划数量</b>
-                        </div>
-                        <InputNumber
-                          size="large"
-                          min={0}
-                          value={it.qty}
-                          onChange={(v) => patchItem(it.rowId, { qty: num(v) })}
-                        />
-                      </div>
-                    )}
-
-                    <Input
-                      value={it.remark}
-                      placeholder={it.woNo ? '计划备注（选填）' : '状态备注（选填）'}
-                      onChange={(e) => patchItem(it.rowId, { remark: e.target.value })}
-                    />
-
-                    {it.woNo && (
-                      <div className="m-draft-meta">
-                        {it.material || '—'} · {it.customer || '—'} · 下达 {it.releaseDate || '—'}
-                      </div>
-                    )}
-                  </article>
+                  </div>
                 ))}
-              </div>
+              </>
+            )}
+          </div>
 
-              <div className="m-draft-actions">
-                <Popconfirm
-                  title="重置当前草稿？"
-                  description="不影响已发布计划"
-                  onConfirm={() => { setDraft([]); message.success('草稿已重置'); }}
-                >
-                  <button type="button" className="m-soft-btn">重置草稿</button>
-                </Popconfirm>
-                <button type="button" className="m-primary-btn" disabled={publishing} onClick={publish}>
-                  <SendOutlined /> {publishing ? '发布中…' : '发布计划'}
-                </button>
-              </div>
-            </>
-          )}
+          <div className="m-panel-foot">
+            <div className="m-foot-stat"><span>计划数量</span><b>{totalQty.toLocaleString()}</b></div>
+            <div className="m-foot-stat"><span>已分配机台</span><b>{assignedCount} 台</b></div>
+            <div className="m-foot-stat"><span>机台登记</span><b>{machineRows.length} 条</b></div>
+          </div>
         </div>
-      )}
+      </section>
+
+      <Modal
+        open={!!detailWo}
+        title={null}
+        footer={null}
+        centered
+        width="92%"
+        closable={false}
+        rootClassName="m-modal"
+        onCancel={() => setDetailWo(null)}
+      >
+        {detailWo && (
+          <div className="m-detail">
+            <div className="m-detail-head">
+              <div>
+                <div className="m-detail-kicker">工单详情 · 来源：金蝶云星空</div>
+                <div className="m-detail-title">
+                  <h3>{detailWo.planWoNo}</h3>
+                  {draftWoSet.has(detailWo.planWoNo)
+                    ? <span className="m-chip amber">已加入编制计划</span>
+                    : <span className="m-chip blue">待排产</span>}
+                </div>
+              </div>
+              <button type="button" className="m-sheet-close" onClick={() => setDetailWo(null)} aria-label="关闭">
+                <CloseOutlined />
+              </button>
+            </div>
+            <div className="m-detail-grid">
+              <div className="d-f"><label>品名</label><div className="v">{detailWo.name || '—'}</div></div>
+              <div className="d-f"><label>用料</label><div className="v">{detailWo.material || '—'}</div></div>
+              <div className="d-f"><label>对应成品（状态）</label><div className="v">{detailWo.finished || '—'}</div></div>
+              <div className="d-f"><label>客户料号 / 规格</label><div className="v">{detailWo.spec || '—'}</div></div>
+              <div className="d-f"><label>客户</label><div className="v">{detailWo.customer || '—'}</div></div>
+              <div className="d-f"><label>销售代表</label><div className="v">{detailWo.sales || '—'}</div></div>
+              <div className="d-f"><label>模具号</label><div className="v">{detailWo.mold || '—'}</div></div>
+              <div className="d-f"><label>需求数量</label><div className="v qty">{num(detailWo.qty).toLocaleString()}</div></div>
+              {detailWo.process && (
+                <div className="d-f"><label>工艺要求</label><div className="v">{detailWo.process}</div></div>
+              )}
+              {detailWo.cavities != null && (
+                <div className="d-f"><label>穴数</label><div className="v">{detailWo.cavities}</div></div>
+              )}
+              <div className="d-f span2">
+                <label>计划备注</label>
+                <div className={`v ${detailWo.planRemark ? '' : 'muted'}`}>{detailWo.planRemark || '无'}</div>
+              </div>
+              <div className="d-f"><label>开工日期</label><div className="v">{detailWo.startDate || '—'}</div></div>
+              <div className="d-f"><label>下达日期</label><div className="v">{detailWo.releaseDate || '—'}</div></div>
+            </div>
+            <div className="m-detail-foot">
+              {draftWoSet.has(detailWo.planWoNo) ? (
+                <>
+                  <button
+                    type="button"
+                    className="m-btn-line danger"
+                    onClick={() => { removeWo(detailWo.planWoNo); }}
+                  >
+                    移出编制计划
+                  </button>
+                  <button
+                    type="button"
+                    className="m-btn primary"
+                    onClick={() => { setDetailWo(null); setSheetOpen(true); }}
+                  >
+                    查看编制计划
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="m-btn primary full"
+                  onClick={() => { addToDraft(detailWo); setDetailWo(null); }}
+                >
+                  <PlusOutlined /> 加入编制计划
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
+}
+
+function dispatchDraftCount(detail: number) {
+  window.dispatchEvent(new CustomEvent('zhisu:draft-count', { detail }));
 }
