@@ -27,6 +27,7 @@ function DesktopLayout() {
   const screens = useBreakpoint();
   const [collapsed, setCollapsed] = useState(false);
   const [today, setToday] = useState('2026-12-22');
+  const [openKeys, setOpenKeys] = useState<string[]>(['report-group']);
 
   useEffect(() => {
     api.get('/bootstrap').then((d: any) => d?.today && setToday(d.today)).catch(() => undefined);
@@ -36,19 +37,39 @@ function DesktopLayout() {
     if (screens.lg === false) setCollapsed(true);
   }, [screens.lg]);
 
-  const allItems = [
+  useEffect(() => {
+    if (location.pathname === '/reports' || location.pathname === '/worklogs') {
+      setOpenKeys((keys) => (keys.includes('report-group') ? keys : [...keys, 'report-group']));
+    }
+  }, [location.pathname]);
+
+  const canStat = hasRole('STAT', 'ADMIN');
+  const menuItems: any[] = [
     { key: '/dashboard', icon: <DashboardOutlined />, label: '工作台' },
+    canStat
+      ? {
+          key: 'report-group',
+          icon: <BarChartOutlined />,
+          label: '生产报表',
+          onTitleClick: () => navigate('/reports'),
+          children: [
+            { key: '/worklogs', icon: <FormOutlined />, label: '报工记录' },
+          ],
+        }
+      : { key: '/reports', icon: <BarChartOutlined />, label: '生产报表' },
+    ...(canStat ? [
+      { key: '/attendance', icon: <CalendarOutlined />, label: '考勤管理' },
+      { key: '/orders', icon: <ProfileOutlined />, label: '工单管理' },
+    ] : []),
     { key: '/plans', icon: <ScheduleOutlined />, label: '生产计划' },
-    { key: '/planning', icon: <ProjectOutlined />, label: '排产编制', roles: ['SUPERVISOR', 'ADMIN'] },
-    { key: '/reports', icon: <BarChartOutlined />, label: '生产报表' },
-    { key: '/worklogs', icon: <FormOutlined />, label: '报工记录', roles: ['STAT', 'ADMIN'] },
-    { key: '/attendance', icon: <CalendarOutlined />, label: '考勤管理', roles: ['STAT', 'ADMIN'] },
-    { key: '/orders', icon: <ProfileOutlined />, label: '工单管理', roles: ['STAT', 'ADMIN'] },
+    ...(hasRole('SUPERVISOR', 'ADMIN') ? [
+      { key: '/planning', icon: <ProjectOutlined />, label: '排产编制' },
+    ] : []),
     { key: '/archives', icon: <DatabaseOutlined />, label: '基础档案' },
   ];
-  const menuItems = allItems
-    .filter((it) => !it.roles || hasRole(...it.roles))
-    .map(({ roles, ...rest }) => rest);
+  const selectedKeys = location.pathname === '/reports'
+    ? ['report-group']
+    : [location.pathname];
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -74,7 +95,9 @@ function DesktopLayout() {
         <Menu
           theme="dark"
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={selectedKeys}
+          openKeys={openKeys}
+          onOpenChange={(keys) => setOpenKeys(keys as string[])}
           items={menuItems}
           onClick={({ key }) => navigate(key)}
           style={{ borderInlineEnd: 0, marginTop: 10 }}

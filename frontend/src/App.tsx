@@ -57,7 +57,7 @@ export default function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<Navigate to={isMobile ? '/plans' : '/dashboard'} replace />} />
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={isMobile ? <MobileDashboard /> : <DashboardPage />} />
         <Route path="/plans" element={isMobile ? <MobilePlans /> : <PlansPage />} />
         <Route path="/planning" element={<RoleGuard roles={['SUPERVISOR', 'ADMIN']}>{isMobile ? <MobilePlanning /> : <PlanningPage />}</RoleGuard>} />

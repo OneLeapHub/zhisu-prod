@@ -71,12 +71,12 @@ export default function MobileShell() {
 
   const allItems: NavItem[] = [
     { key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> },
-    { key: '/plans', label: '生产计划', icon: <ScheduleOutlined /> },
-    { key: '/planning', label: '编制计划', icon: <ProjectOutlined />, roles: ['SUPERVISOR', 'ADMIN'] },
     { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> },
     { key: '/worklogs', label: '报工记录', icon: <FormOutlined />, roles: ['STAT', 'ADMIN'] },
     { key: '/attendance', label: '考勤管理', icon: <CalendarOutlined />, roles: ['STAT', 'ADMIN'] },
     { key: '/orders', label: '工单管理', icon: <ProfileOutlined />, roles: ['STAT', 'ADMIN'] },
+    { key: '/plans', label: '生产计划', icon: <ScheduleOutlined /> },
+    { key: '/planning', label: '编制计划', icon: <ProjectOutlined />, roles: ['SUPERVISOR', 'ADMIN'] },
     { key: '/archives', label: '基础档案', icon: <DatabaseOutlined /> },
   ];
   const allowedItems = useMemo(
@@ -87,17 +87,16 @@ export default function MobileShell() {
   const tabs = useMemo(() => {
     const has = (k: string) => allowedItems.some((it) => it.key === k);
     const result: { key: string; label: string; icon: React.ReactNode }[] = [
+      { key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> },
+      { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> },
       { key: '/plans', label: '生产计划', icon: <ScheduleOutlined /> },
     ];
     if (has('/planning')) {
       result.push({ key: '/planning', label: '编制计划', icon: <ProjectOutlined /> });
-    }
-    result.push({ key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> });
-    result.push({ key: '/reports', label: '生产报表', icon: <BarChartOutlined /> });
-    if (!has('/planning')) {
-      result.push(has('/attendance')
-        ? { key: '/attendance', label: '考勤', icon: <CalendarOutlined /> }
-        : { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> });
+    } else if (has('/attendance')) {
+      result.push({ key: '/attendance', label: '考勤', icon: <CalendarOutlined /> });
+    } else {
+      result.push({ key: '/archives', label: '基础档案', icon: <DatabaseOutlined /> });
     }
     result.push({ key: '__more', label: '更多', icon: <MenuOutlined /> });
     return result.slice(0, 5);
@@ -177,7 +176,7 @@ export default function MobileShell() {
     <div className="m-app">
       <header className="m-header">
         <div className="m-header-in">
-          <div className="m-brand" onClick={() => navigate('/plans')}>
+          <div className="m-brand" onClick={() => navigate('/dashboard')}>
             <span className="m-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z" />
