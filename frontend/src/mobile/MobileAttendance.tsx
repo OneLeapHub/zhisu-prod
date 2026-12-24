@@ -1,12 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Spin, Select, InputNumber, Input, Modal, message, Popconfirm } from 'antd';
 import {
-  ReloadOutlined, SyncOutlined, WarningOutlined, CalendarOutlined, CheckCircleOutlined,
+  ReloadOutlined, SyncOutlined, WarningOutlined, CalendarOutlined, CheckCircleOutlined, SaveOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
 import type { AttendanceCellData, AttendanceResponse } from '../types';
 import { num } from '../utils/format';
+import { registerNavigationGuard } from '../utils/navigationGuard';
 
 const STATUS_OPTIONS = [
   { value: 'present', label: '出勤' },
@@ -43,7 +44,6 @@ export default function MobileAttendance() {
   const [group, setGroup] = useState<'worker' | 'mgmt'>('worker');
   const [day, setDay] = useState(22);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [editTarget, setEditTarget] = useState<{ empId: string; date: string; data: AttendanceCellData } | null>(null);
   const [status, setStatus] = useState('empty');
@@ -53,12 +53,66 @@ export default function MobileAttendance() {
   const [anomalyOpen, setAnomalyOpen] = useState(false);
   const [anomalies, setAnomalies] = useState<any[]>([]);
   const [anomalyLoading, setAnomalyLoading] = useState(false);
+  const [dirtyCells, setDirtyCells] = useState<Record<string, { group: 'worker' | 'mgmt'; empId: string; date: string; cell: AttendanceCellData }>>({});
+  const [savingAll, setSavingAll] = useState(false);
+  const [leavePrompt, setLeavePrompt] = useState<{ text: string; confirmText: string } | null>(null);
+  const leaveResolveRef = useRef<((ok: boolean) => void) | null>(null);
+  const leaveActionRef = useRef<(() => void | Promise<void>) | null>(null);
+  const dirtyCount = Object.keys(dirtyCells).length;
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirtyCount > 0;
+
+  const askLeave = (text: string, confirmText: string, action?: () => void | Promise<void>) => (
+    new Promise<boolean>((resolve) => {
+      leaveResolveRef.current = resolve;
+      leaveActionRef.current = action || null;
+      setLeavePrompt({ text, confirmText });
+    })
+  );
+
+  const cancelLeave = () => {
+    setLeavePrompt(null);
+    const resolve = leaveResolveRef.current;
+    leaveResolveRef.current = null;
+    leaveActionRef.current = null;
+    resolve?.(false);
+  };
+
+  const confirmLeave = async () => {
+    const resolve = leaveResolveRef.current;
+    const action = leaveActionRef.current;
+    leaveResolveRef.current = null;
+    leaveActionRef.current = null;
+    setLeavePrompt(null);
+    if (action) await action();
+    resolve?.(true);
+  };
+
+  useEffect(() => {
+    const unregister = registerNavigationGuard(() => {
+      if (!dirtyRef.current) return true;
+      return askLeave('离开页面将丢失尚未保存的考勤修改，是否继续离开？', '放弃修改并离开');
+    });
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      unregister();
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      leaveResolveRef.current?.(false);
+      leaveResolveRef.current = null;
+    };
+  }, []);
 
   const load = async (m = month) => {
     setLoading(true);
     try {
       const data = await api.get<AttendanceResponse>('/attendance', { params: { month: m } });
       setAtt(data);
+      setDirtyCells({});
     } catch {
       message.error('考勤数据加载失败');
     } finally {
@@ -100,32 +154,64 @@ export default function MobileAttendance() {
     setRemark(data.remark || '');
   };
 
-  const saveCell = async () => {
+  const applyCell = (g: 'worker' | 'mgmt', empId: string, date: string, next: AttendanceCellData) => {
+    setAtt((prev) => {
+      if (!prev) return prev;
+      const nextData = { ...(prev.data[g] || {}) };
+      nextData[empId] = { ...(nextData[empId] || {}), [date]: next };
+      return { ...prev, data: { ...prev.data, [g]: nextData } };
+    });
+    setDirtyCells((dirty) => ({
+      ...dirty,
+      [`${g}|${empId}|${date}`]: { group: g, empId, date, cell: next },
+    }));
+  };
+
+  const saveCell = () => {
     if (!editTarget) return;
-    setSaving(true);
+    const prev = editTarget.data;
+    const next: AttendanceCellData = {
+      ...prev,
+      status,
+      hours: num(hours),
+      report: num(report),
+      remark: remark.trim(),
+      orders: prev.orders || [],
+      manual: true,
+    };
+    applyCell(group, editTarget.empId, editTarget.date, next);
+    setEditTarget(null);
+    message.success('已修改，请点击“保存考勤”提交');
+  };
+
+  const saveAll = async () => {
+    if (!dirtyCount || savingAll) return;
+    const entries = Object.values(dirtyCells);
+    setSavingAll(true);
     try {
-      const cell = {
-        workerGroup: group,
-        empId: editTarget.empId,
-        empName: names[editTarget.empId] || editTarget.empId,
-        date: editTarget.date,
-        status,
-        hours: num(hours),
-        report: num(report),
-        remark,
-        orders: editTarget.data.orders || [],
-        manual: true,
-      };
-      await api.put('/attendance/cells', { month, cells: [cell] });
-      message.success('考勤已保存');
-      setEditTarget(null);
-      await load();
+      const cells = entries.map(({ group: g, empId, date, cell }) => ({
+        workerGroup: g,
+        empId,
+        empName: names[empId] || empId,
+        date,
+        status: cell.status,
+        hours: num(cell.hours),
+        report: num(cell.report),
+        remark: cell.remark || '',
+        orders: cell.orders || [],
+        manual: !!cell.manual,
+      }));
+      await api.put('/attendance/cells', { month, cells });
+      setDirtyCells({});
+      message.success(`考勤已保存，共提交 ${entries.length} 处修改`);
+    } catch {
+      message.error('考勤保存失败，请检查网络后重试');
     } finally {
-      setSaving(false);
+      setSavingAll(false);
     }
   };
 
-  const syncFeishu = async () => {
+  const runSyncFeishu = async () => {
     setSyncing(true);
     try {
       const res = await api.post<any>('/attendance/sync-feishu', { month });
@@ -134,6 +220,48 @@ export default function MobileAttendance() {
     } finally {
       setSyncing(false);
     }
+  };
+
+  const syncFeishu = async () => {
+    if (dirtyCount > 0) {
+      await askLeave(
+        '同步飞书会刷新考勤数据，将丢失尚未保存的考勤修改，是否继续？',
+        '放弃修改并同步',
+        async () => { setDirtyCells({}); await runSyncFeishu(); },
+      );
+      return;
+    }
+    await runSyncFeishu();
+  };
+
+  const changeMonth = async (m: string) => {
+    if (!m || m === month) return;
+    const applyMonth = async () => {
+      setMonth(m);
+      setDay(today.startsWith(m) ? dayjs(today).date() : 1);
+      await load(m);
+    };
+    if (dirtyCount > 0) {
+      await askLeave(
+        '切换月份后将丢失尚未保存的修改，是否继续？',
+        '放弃修改并切换',
+        async () => { setDirtyCells({}); await applyMonth(); },
+      );
+      return;
+    }
+    await applyMonth();
+  };
+
+  const refreshWithGuard = async () => {
+    if (dirtyCount > 0) {
+      await askLeave(
+        '刷新将丢失尚未保存的考勤修改，是否继续？',
+        '放弃修改并刷新',
+        async () => { setDirtyCells({}); await load(); },
+      );
+      return;
+    }
+    await load();
   };
 
   const openAnomalies = async () => {
@@ -154,10 +282,10 @@ export default function MobileAttendance() {
     <div className="m-page">
       <div className="m-page-head">
         <div>
-          <h1>考勤管理</h1>
+          <h1>考勤管理 {dirtyCount > 0 && <span className="m-att-dirty">有未保存修改 · {dirtyCount} 处</span>}</h1>
           <p>按天查看员工考勤 · 点击卡片可编辑</p>
         </div>
-        <button type="button" className="m-icon-btn" onClick={() => load()}><ReloadOutlined /></button>
+        <button type="button" className="m-icon-btn" onClick={refreshWithGuard}><ReloadOutlined /></button>
       </div>
 
       <div className="m-att-month-row">
@@ -167,13 +295,7 @@ export default function MobileAttendance() {
             className="m-month-input"
             type="month"
             value={month}
-            onChange={(e) => {
-              const m = e.target.value;
-              if (!m) return;
-              setMonth(m);
-              setDay(today.startsWith(m) ? dayjs(today).date() : 1);
-              load(m);
-            }}
+            onChange={(e) => changeMonth(e.target.value)}
           />
         </div>
         <div className="m-att-summary">
@@ -207,6 +329,15 @@ export default function MobileAttendance() {
           );
         })}
       </div>
+
+      <button
+        type="button"
+        className="m-primary-btn full m-att-save-all"
+        disabled={!dirtyCount || savingAll}
+        onClick={saveAll}
+      >
+        <SaveOutlined /> {savingAll ? '保存中…' : dirtyCount ? `保存考勤（${dirtyCount}）` : '保存考勤'}
+      </button>
 
       <div className="m-toolbar-row">
         <button type="button" className="m-soft-btn" onClick={openAnomalies}><WarningOutlined /> 异常统计</button>
@@ -286,8 +417,8 @@ export default function MobileAttendance() {
             <span>备注</span>
             <Input.TextArea rows={3} value={remark} placeholder="填写备注（选填）" onChange={(e) => setRemark(e.target.value)} />
           </label>
-          <button type="button" className="m-primary-btn full" disabled={saving} onClick={saveCell}>
-            <CheckCircleOutlined /> {saving ? '保存中…' : '保存考勤'}
+          <button type="button" className="m-primary-btn full" onClick={saveCell}>
+            <CheckCircleOutlined /> 确定
           </button>
         </div>
       </Modal>
@@ -310,6 +441,26 @@ export default function MobileAttendance() {
             </div>
           )}
         </Spin>
+      </Modal>
+
+      <Modal
+        open={!!leavePrompt}
+        footer={null}
+        closable={false}
+        maskClosable={false}
+        centered
+        width="88%"
+        className="m-leave-modal"
+      >
+        <div className="m-leave-box">
+          <div className="m-leave-icon"><WarningOutlined /></div>
+          <h3>当前考勤有未保存的修改</h3>
+          <p>{leavePrompt?.text || '离开页面将丢失尚未保存的考勤修改，是否继续离开？'}</p>
+          <div className="m-leave-actions">
+            <button type="button" className="m-soft-btn" onClick={cancelLeave}>取消</button>
+            <button type="button" className="m-primary-btn" onClick={confirmLeave}>{leavePrompt?.confirmText || '放弃修改并离开'}</button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

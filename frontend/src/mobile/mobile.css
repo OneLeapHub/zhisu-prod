@@ -454,6 +454,35 @@
 .m-att-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .m-att-status { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; }
 .m-att-right small { font-size: 9.5px; color: #879ba8; }
+.m-att-save-all { margin: 10px 0 0; min-height: 44px !important; font-size: 13.5px !important; }
+.m-att-dirty {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fff1df;
+  color: #b45309;
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.m-leave-modal .ant-modal-content { border-radius: 20px; background: #fbf7ef; padding: 0; }
+.m-leave-box { padding: 24px 18px 18px; text-align: center; }
+.m-leave-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 12px;
+  border-radius: 15px;
+  background: #f8e7e3;
+  color: #b64b3c;
+  font-size: 24px;
+}
+.m-leave-box h3 { margin: 0 0 8px; color: #26374c; font-size: 17px; font-weight: 800; }
+.m-leave-box p { margin: 0; color: #82796a; font-size: 12.5px; line-height: 1.65; }
+.m-leave-actions { display: flex; gap: 9px; margin-top: 20px; }
+.m-leave-actions button { flex: 1; min-height: 40px; padding: 0 10px; font-size: 12.5px; }
 
 /* ---- 工单 / 档案 ---- */
 .m-pill-filter { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 2px; scrollbar-width: none; }
