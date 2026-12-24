@@ -3,7 +3,7 @@ import { Drawer, message } from 'antd';
 import {
   AppstoreOutlined, ScheduleOutlined, ProjectOutlined, BarChartOutlined,
   FormOutlined, CalendarOutlined, ProfileOutlined, DatabaseOutlined,
-  LogoutOutlined, RightOutlined, CloseOutlined, SyncOutlined, MenuOutlined,
+  LogoutOutlined, RightOutlined, CloseOutlined, SyncOutlined, MenuOutlined, SettingOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../auth';
@@ -19,6 +19,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/attendance': '考勤管理',
   '/orders': '工单管理',
   '/archives': '基础档案',
+  '/admin': '系统管理',
 };
 
 type NavItem = { key: string; label: string; icon: React.ReactNode; roles?: string[] };
@@ -79,6 +80,7 @@ export default function MobileShell() {
     { key: '/plans', label: '生产计划', icon: <ScheduleOutlined /> },
     { key: '/planning', label: '编制计划', icon: <ProjectOutlined />, roles: ['SUPERVISOR', 'ADMIN'] },
     { key: '/archives', label: '基础档案', icon: <DatabaseOutlined /> },
+    { key: '/admin', label: '系统管理', icon: <SettingOutlined />, roles: ['ADMIN'] },
   ];
   const allowedItems = useMemo(
     () => allItems.filter((it) => !it.roles || hasRole(...it.roles)),

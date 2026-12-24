@@ -3,7 +3,7 @@ import { Layout, Menu, Dropdown, Avatar, Tag, Space, Button, Grid } from 'antd';
 import {
   DashboardOutlined, ScheduleOutlined, ProjectOutlined, BarChartOutlined,
   FormOutlined, CalendarOutlined, ProfileOutlined, DatabaseOutlined,
-  LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, UserOutlined,
+  SettingOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../auth';
@@ -70,6 +70,10 @@ function DesktopLayout() {
       { key: '/planning', icon: <ProjectOutlined />, label: '排产编制' },
     ] : []),
     { key: '/archives', icon: <DatabaseOutlined />, label: '基础档案' },
+    ...(hasRole('ADMIN') ? [
+      { type: 'divider' as const },
+      { key: '/admin', icon: <SettingOutlined />, label: '系统管理' },
+    ] : []),
   ];
   const selectedKeys = location.pathname === '/reports'
     ? ['report-group']

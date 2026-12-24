@@ -31,8 +31,8 @@ public class BootstrapController {
     @GetMapping("/bootstrap")
     public ApiResponse<Map<String, Object>> bootstrap() {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("today", businessDate);
-        result.put("attendanceMonth", attendanceMonth);
+        result.put("today", settingService.get("businessDate", businessDate));
+        result.put("attendanceMonth", settingService.get("attendanceMonth", attendanceMonth));
         result.put("meta", settingService.all());
         Map<String, Long> archiveCounts = new LinkedHashMap<>();
         for (String seg : new String[]{"person", "packaging", "product", "equipment"}) {

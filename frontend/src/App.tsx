@@ -13,6 +13,7 @@ import WorkLogsPage from './pages/WorkLogsPage';
 import AttendancePage from './pages/AttendancePage';
 import OrdersPage from './pages/OrdersPage';
 import ArchivesPage from './pages/ArchivesPage';
+import AdminPage from './pages/AdminPage';
 import { useIsMobile } from './mobile/useIsMobile';
 import MobileDashboard from './mobile/MobileDashboard';
 import MobilePlans from './mobile/MobilePlans';
@@ -22,6 +23,7 @@ import MobileWorkLogs from './mobile/MobileWorkLogs';
 import MobileAttendance from './mobile/MobileAttendance';
 import MobileOrders from './mobile/MobileOrders';
 import MobileArchives from './mobile/MobileArchives';
+import MobileAdmin from './mobile/MobileAdmin';
 import './theme-modern.css';
 
 function RequireAuth({ children }: { children: React.ReactElement }) {
@@ -67,6 +69,7 @@ export default function AppRoutes() {
         <Route path="/attendance" element={<RoleGuard roles={['STAT', 'ADMIN']}>{isMobile ? <MobileAttendance /> : <AttendancePage />}</RoleGuard>} />
         <Route path="/orders" element={<RoleGuard roles={['STAT', 'ADMIN']}>{isMobile ? <MobileOrders /> : <OrdersPage />}</RoleGuard>} />
         <Route path="/archives" element={isMobile ? <MobileArchives /> : <ArchivesPage />} />
+        <Route path="/admin" element={<RoleGuard roles={['ADMIN']}>{isMobile ? <MobileAdmin /> : <AdminPage />}</RoleGuard>} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
