@@ -36,10 +36,10 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class KingdeeIntegrationService {
     private static final String DEF_BASE_URL = "http://8.136.125.31:3100";
-    private static final String DEF_TOKEN_URL = "/api/v1/oauth/token";
+    private static final String DEF_TOKEN_URL = "/api/v1/integrations/token";
     private static final String DEF_WORK_ORDERS_PATH = "/api/v1/integrations/kingdee/work-orders";
-    private static final String DEF_AUTH_HEADER = "Authorization";
-    private static final String DEF_AUTH_PREFIX = "Bearer ";
+    private static final String DEF_AUTH_HEADER = "x-service-token";
+    private static final String DEF_AUTH_PREFIX = "";
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final SettingService settingService;
@@ -80,7 +80,7 @@ public class KingdeeIntegrationService {
         String tokenUrl = trimToDefault(body.get("tokenUrl"), DEF_TOKEN_URL);
         String workOrdersPath = trimToDefault(body.get("workOrdersPath"), DEF_WORK_ORDERS_PATH);
         String authHeader = trimToDefault(body.get("authHeader"), DEF_AUTH_HEADER);
-        String authPrefix = body.get("authPrefix") == null ? DEF_AUTH_PREFIX : String.valueOf(body.get("authPrefix"));
+        String authPrefix = body.get("authPrefix") == null ? "" : String.valueOf(body.get("authPrefix"));
         String clientId = trim(body.get("clientId"));
         String clientSecret = trim(body.get("clientSecret"));
         String token = trim(body.get("token"));
@@ -106,6 +106,19 @@ public class KingdeeIntegrationService {
         result.put("ok", true);
         result.put("endpoint", endpoint);
         result.put("previewCount", items.size());
+        if (!items.isEmpty()) result.put("sampleKeys", fieldNames(items.get(0)));
+        result.put("rootKeys", fieldNames(root));
+        if (root.has("data") && root.get("data").isObject()) {
+            JsonNode dataNode = root.get("data");
+            result.put("dataKeys", fieldNames(dataNode));
+            Map<String, Object> pageInfo = new LinkedHashMap<>();
+            for (String k : new String[]{"total", "count", "page", "pageSize", "limit", "hasMore", "nextCursor", "next_cursor", "nextStartRow", "nextRow", "nextOffset", "offset", "startRow", "totalPages"}) {
+                JsonNode v = dataNode.get(k);
+                if (v == null) v = root.get(k);
+                if (v != null && !v.isNull()) pageInfo.put(k, v.asText());
+            }
+            result.put("pageInfo", pageInfo);
+        }
         result.put("message", "连接成功，已读取到 " + items.size() + " 条工单数据");
         return result;
     }
@@ -183,20 +196,46 @@ public class KingdeeIntegrationService {
     private List<JsonNode> fetchAllWorkOrders(String token) throws Exception {
         String path = workOrdersPath();
         List<JsonNode> all = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
         Integer cursor = null;
         int page = 0;
         while (page < 100) {
-            String url = buildUrl(baseUrl(), path, cursor == null ? null : Map.of("startRow", String.valueOf(cursor), "pageSize", "200"));
+            Map<String, String> query = new LinkedHashMap<>();
+            query.put("lastModifiedAtFrom", settingService.get("kingdeeLastModifiedFrom", "2026-01-01T00:00:00Z"));
+            query.put("limit", "50");
+            if (cursor != null) query.put("startRow", String.valueOf(cursor));
+            String url = buildUrl(baseUrl(), path, query);
             JsonNode root = getJson(url, token);
             List<JsonNode> items = extractItems(root);
             if (items.isEmpty()) break;
-            all.addAll(items);
+            boolean addedAny = false;
+            for (JsonNode item : items) {
+                String key = rowKey(item);
+                if (seen.add(key)) { all.add(item); addedAny = true; }
+            }
+            if (!addedAny) break;
             Integer next = extractNextCursor(root, cursor == null ? 0 : cursor);
             if (next == null || next <= (cursor == null ? -1 : cursor)) break;
             cursor = next;
             page++;
         }
         return all;
+    }
+
+    private String rowKey(JsonNode item) {
+        String billNo = text(item, "FBillNo", "BillNo", "orderNo", "工单号");
+        String fid = text(item, "FID", "FId", "Fid", "id");
+        String rowId = text(item, "FRowId", "FRowID", "FEntryId", "FDetailId", "FRowid");
+        return (fid == null || fid.isBlank() ? String.valueOf(billNo) : fid) + ":" + (rowId == null || rowId.isBlank() ? "0" : rowId);
+    }
+
+    private List<String> fieldNames(JsonNode node) {
+        List<String> keys = new ArrayList<>();
+        if (node != null && node.isObject()) {
+            java.util.Iterator<String> it = node.fieldNames();
+            while (it.hasNext()) keys.add(it.next());
+        }
+        return keys;
     }
 
     private String upsertItem(JsonNode item) {
@@ -226,24 +265,24 @@ public class KingdeeIntegrationService {
         }
         wo.setSource("KINGDEE");
         wo.setExternalId(externalId);
-        String name = text(item, "FMaterialId.FName", "MaterialName", "FName", "物料名称");
-        String spec = text(item, "FMaterialId.FSpecification", "FSpecification", "Specification", "规格型号");
-        String materialNo = text(item, "FMaterialId.FNumber", "FMaterialNumber", "FNumber", "物料编码");
-        String customer = text(item, "FCustomerId.FName", "FCustId.FName", "FCustomer.FName", "CustomerName", "客户");
-        String mold = text(item, "F_MJBH", "FMoldNo", "MoldNo", "模具编号");
+        String name = clean(text(item, "FMaterialId.FName", "MaterialName", "FName", "物料名称"));
+        String spec = clean(text(item, "FMaterialId.FSpecification", "FSpecification", "Specification", "规格型号"));
+        String materialNo = clean(text(item, "FMaterialId.FNumber", "FMaterialNumber", "FNumber", "物料编码"));
+        String customer = clean(text(item, "FCustomerId.FName", "FCustId.FName", "FCustomer.FName", "CustomerName", "F_RJYW_Base_r7t.FName", "客户"));
+        String mold = clean(text(item, "F_MJBH", "FMoldNo", "MoldNo", "模具编号"));
         String qty = text(item, "FQty", "Qty", "数量");
         String dateStr = text(item, "FDate", "FBillDate", "FCreateDate", "OrderDate", "单据日期");
         String statusCode = text(item, "FStatus", "业务状态码");
         String docStatus = text(item, "FDocumentStatus", "单据状态码");
-        String saleOrderNo = text(item, "FSaleOrderNo", "需求单据");
-        String workshop = text(item, "FWorkShop", "F_Workshop", "FDeptId.FName", "车间");
+        String saleOrderNo = clean(text(item, "FSaleOrderNo", "需求单据"));
+        String workshop = clean(text(item, "FWorkShopID.FName", "FWorkShop", "F_Workshop", "FDeptId.FName", "车间"));
         String planStart = text(item, "FPlanStartDate", "F_PlanStartDate", "计划开工时间");
         String planFinish = text(item, "FPlanFinishDate", "F_PlanFinishDate", "计划完工时间");
         String sales = text(item, "FSaleOrgId.FName", "FSaler.FName", "销售");
         String process = workshop != null && !workshop.isBlank() ? ("车间 " + workshop) : text(item, "FProcess", "工艺");
 
         wo.setName(name == null || name.isBlank() ? ("金蝶工单 " + billNo) : name);
-        wo.setModel(spec);
+        wo.setModel(spec == null ? "" : spec);
         wo.setMaterial(materialNo);
         wo.setCustomer(customer);
         wo.setMold(mold);
@@ -282,11 +321,11 @@ public class KingdeeIntegrationService {
     }
 
     private String acquireToken() {
-        String staticToken = trim(settingService.get("kingdeeToken", ""));
-        if (!staticToken.isBlank()) return staticToken;
         String clientId = trim(settingService.get("kingdeeClientId", ""));
         String clientSecret = trim(settingService.get("kingdeeClientSecret", ""));
         if (clientId.isBlank() || clientSecret.isBlank()) {
+            String staticToken = trim(settingService.get("kingdeeToken", ""));
+            if (!staticToken.isBlank()) return staticToken;
             throw new BusinessException("请先配置金蝶集成凭证：client_id 和 client_secret（或直接填写访问令牌）");
         }
         String baseUrl = baseUrl();
@@ -296,9 +335,6 @@ public class KingdeeIntegrationService {
             ObjectNode payload = objectMapper.createObjectNode();
             payload.put("client_id", clientId);
             payload.put("client_secret", clientSecret);
-            payload.put("clientId", clientId);
-            payload.put("clientSecret", clientSecret);
-            payload.put("grant_type", "client_credentials");
             HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
                     .timeout(Duration.ofSeconds(20))
                     .header("Content-Type", "application/json")
@@ -405,8 +441,13 @@ public class KingdeeIntegrationService {
         if (hasMore != null && hasMore.isBoolean() && !hasMore.asBoolean()) return null;
         JsonNode total = target.get("total");
         if (total != null && total.isNumber()) {
-            int next = current + 1;
-            return next < total.asInt() ? next : null;
+            // 仅当平台明确支持 startRow 偏移分页时才继续，避免不支持的接口重复返回第一页
+            JsonNode startRow = target.get("startRow");
+            int pageSize = target.has("pageSize") && target.get("pageSize").isNumber() ? target.get("pageSize").asInt() : 50;
+            if (startRow != null && startRow.isNumber()) {
+                int next = startRow.asInt() + pageSize;
+                return next < total.asInt() ? next : null;
+            }
         }
         return null;
     }
@@ -457,6 +498,12 @@ public class KingdeeIntegrationService {
     private BigDecimal decimal(String s) {
         if (s == null || s.isBlank()) return BigDecimal.ZERO;
         try { return new BigDecimal(s.trim()); } catch (Exception e) { return BigDecimal.ZERO; }
+    }
+
+    private String clean(String s) {
+        if (s == null) return null;
+        String v = s.trim();
+        return (v.isEmpty() || "/".equals(v) || "-".equals(v)) ? null : v;
     }
 
     private LocalDate parseDate(String s) {

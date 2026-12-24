@@ -139,13 +139,13 @@ export default function OrdersPage() {
     setKdConfig(cfg);
     kdForm.setFieldsValue({
       baseUrl: cfg?.baseUrl || 'http://8.136.125.31:3100',
-      tokenUrl: cfg?.tokenUrl || '/api/v1/oauth/token',
+      tokenUrl: cfg?.tokenUrl || '/api/v1/integrations/token',
       workOrdersPath: cfg?.workOrdersPath || '/api/v1/integrations/kingdee/work-orders',
-      clientId: cfg?.clientId || '',
+      clientId: cfg?.clientId || 'injection-statistics-mes',
       clientSecret: '',
       token: '',
-      authHeader: cfg?.authHeader || 'Authorization',
-      authPrefix: cfg?.authPrefix ?? 'Bearer ',
+      authHeader: cfg?.authHeader ?? 'x-service-token',
+      authPrefix: cfg?.authPrefix ?? '',
     });
     setKdOpen(true);
   };
@@ -364,8 +364,8 @@ export default function OrdersPage() {
         ]}
       >
         <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 10, background: '#f5f7ff', color: '#5b678a', fontSize: 12.5, lineHeight: 1.7 }}>
-          按集成平台「调用规范」填写：令牌接口用于换取 token（使用 client_id / client_secret），之后调用工单接口时请求头为
-          <b> {kdForm.getFieldValue('authHeader') || 'Authorization'}: {(kdForm.getFieldValue('authPrefix') ?? 'Bearer ')}&lt;token&gt;</b>。
+          按集成平台「调用规范」填写：先 POST 令牌接口，body 为 client_id / client_secret，拿到 access_token 后调工单接口，请求头为
+          <b> {kdForm.getFieldValue('authHeader') || 'x-service-token'}: {(kdForm.getFieldValue('authPrefix') ?? '')}&lt;token&gt;</b>。
           如果平台直接提供静态令牌，可只填「访问令牌」。
         </div>
         <Form form={kdForm} layout="vertical" requiredMark={false}>
@@ -374,13 +374,13 @@ export default function OrdersPage() {
               <Input placeholder="http://8.136.125.31:3100" />
             </Form.Item>
             <Form.Item name="tokenUrl" label="令牌接口地址" rules={[{ required: true, message: '请输入令牌接口地址' }]}>
-              <Input placeholder="/api/v1/oauth/token 或完整地址" />
+              <Input placeholder="/api/v1/integrations/token" />
             </Form.Item>
             <Form.Item name="clientId" label="client_id">
-              <Input placeholder="集成平台分配的应用 client_id" autoComplete="off" />
+              <Input placeholder="injection-statistics-mes" autoComplete="off" />
             </Form.Item>
             <Form.Item name="clientSecret" label="client_secret">
-              <Input.Password placeholder={kdConfig?.clientSecretConfigured ? '已配置，留空表示不修改' : '集成平台分配的应用 client_secret'} autoComplete="new-password" />
+              <Input.Password placeholder={kdConfig?.clientSecretConfigured ? '已配置，留空表示不修改' : '对应 .env 里的 HUB_CLIENT_SECRET 值'} autoComplete="new-password" />
             </Form.Item>
             <Form.Item name="token" label="访问令牌（可选）">
               <Input.Password placeholder={kdConfig?.tokenConfigured ? '已配置，留空表示不修改' : '有静态令牌时直接填写'} autoComplete="new-password" />
@@ -389,10 +389,10 @@ export default function OrdersPage() {
               <Input placeholder="/api/v1/integrations/kingdee/work-orders" />
             </Form.Item>
             <Form.Item name="authHeader" label="鉴权头名称">
-              <Input placeholder="Authorization" />
+              <Input placeholder="x-service-token" />
             </Form.Item>
             <Form.Item name="authPrefix" label="鉴权头前缀">
-              <Input placeholder="Bearer " />
+              <Input placeholder="不要填，留空即可" />
             </Form.Item>
           </div>
         </Form>
