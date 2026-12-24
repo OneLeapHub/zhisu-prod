@@ -38,6 +38,7 @@ export default function MobilePlanning() {
   const [statusMachine, setStatusMachine] = useState('');
   const [statusState, setStatusState] = useState('待调机');
   const [statusRemark, setStatusRemark] = useState('');
+  const [freshRowId, setFreshRowId] = useState('');
 
   const load = async (d = date) => {
     setLoading(true);
@@ -128,7 +129,48 @@ export default function MobilePlanning() {
     load(d);
   };
 
-  const addToDraft = (wo: PlanWo) => {
+  const flyToDraft = (sourceEl: HTMLElement | null, label: string) => {
+    if (!sourceEl) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const src = sourceEl.getBoundingClientRect();
+    const fab = document.getElementById('m-draft-fab');
+    const dst = fab?.getBoundingClientRect();
+    const endX = dst ? dst.left + dst.width / 2 : window.innerWidth / 2;
+    const endY = dst ? dst.top + dst.height / 2 : window.innerHeight - 80;
+    const ghost = document.createElement('div');
+    ghost.className = 'm-fly-ghost';
+    ghost.textContent = label || '加入计划';
+    const ghostW = Math.max(84, Math.min(168, src.width));
+    ghost.style.cssText = `position:fixed;left:${src.left}px;top:${src.top}px;width:${ghostW}px;height:34px;display:flex;align-items:center;justify-content:center;padding:0 11px;border-radius:12px;background:linear-gradient(150deg,#345b9c,#22406f);border:1px solid rgba(230,196,140,.65);color:#fff;font-size:12.5px;font-weight:700;letter-spacing:.2px;z-index:9999;pointer-events:none;box-shadow:0 10px 24px rgba(34,64,111,.38);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+    document.body.appendChild(ghost);
+    const dx = endX - src.left - ghostW / 2;
+    const dy = endY - src.top - 17;
+    const anim = ghost.animate(
+      [
+        { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1, offset: 0 },
+        { transform: `translate(${dx * 0.5}px, ${dy * 0.42 - 52}px) scale(.74) rotate(-5deg)`, opacity: 0.96, offset: 0.55 },
+        { transform: `translate(${dx}px, ${dy}px) scale(.12) rotate(0deg)`, opacity: 0 },
+      ],
+      { duration: 760, easing: 'cubic-bezier(.22,.78,.26,1)' },
+    );
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      ghost.remove();
+      const target = document.getElementById('m-draft-fab');
+      if (target) {
+        target.classList.remove('bump');
+        void target.offsetWidth;
+        target.classList.add('bump');
+        window.setTimeout(() => target.classList.remove('bump'), 460);
+      }
+    };
+    anim.onfinish = finish;
+    window.setTimeout(finish, 820);
+  };
+
+  const addToDraft = (wo: PlanWo, sourceEl?: HTMLElement | null) => {
     if (draftWoSet.has(wo.planWoNo)) {
       message.info('该工单已在编制计划中');
       return;
@@ -156,6 +198,9 @@ export default function MobilePlanning() {
       planStatus: '草稿',
     };
     setDraft((prev) => [...prev, item]);
+    flyToDraft(sourceEl || null, wo.name);
+    setFreshRowId(item.rowId);
+    window.setTimeout(() => setFreshRowId((cur) => cur === item.rowId ? '' : cur), 1200);
     message.success({ content: `已加入编制计划：${wo.name}`, duration: 1.2 });
     if (navigator.vibrate) navigator.vibrate(15);
   };
@@ -305,7 +350,7 @@ export default function MobilePlanning() {
               <h3>待排工单</h3>
               <span className="m-wo-count">{planWos.length}</span>
             </div>
-            <p>点击工单号看详情 · 点击整行或 + 加入编制计划</p>
+            <p>点击工单号看详情 · 点击品名、整行或 + 加入编制计划</p>
           </div>
           <div className="m-wo-table-head">
             <span>工单号</span>
@@ -329,7 +374,7 @@ export default function MobilePlanning() {
                   <div
                     key={wo.planWoNo}
                     className={`m-wo-row ${added ? 'added' : ''}`}
-                    onClick={() => { if (!added) addToDraft(wo); }}
+                    onClick={(e) => { if (!added) addToDraft(wo, e.currentTarget); }}
                   >
                     <button
                       type="button"
@@ -338,7 +383,18 @@ export default function MobilePlanning() {
                     >
                       {wo.planWoNo}
                     </button>
-                    <span className="m-wo-name-cell" title={wo.name}>{wo.name || '—'}</span>
+                    <button
+                      type="button"
+                      className={`m-wo-name-btn ${added ? 'added' : ''}`}
+                      title={wo.name}
+                      aria-label={`${wo.name || '产品'}，${added ? '已在编制计划中' : '加入编制计划'}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToDraft(wo, e.currentTarget);
+                      }}
+                    >
+                      {wo.name || '—'}
+                    </button>
                     <span className="m-wo-qty">{num(wo.qty).toLocaleString()}</span>
                     <span className="m-wo-date">{wo.startDate ? wo.startDate.slice(5) : '—'}</span>
                     <span className="m-wo-date">{wo.releaseDate ? wo.releaseDate.slice(5) : '—'}</span>
@@ -349,7 +405,7 @@ export default function MobilePlanning() {
                       onClick={(e) => {
                         e.stopPropagation();
                         if (added) removeWo(wo.planWoNo);
-                        else addToDraft(wo);
+                        else addToDraft(wo, e.currentTarget);
                       }}
                     >
                       {added ? <MinusOutlined /> : <PlusOutlined />}
@@ -362,7 +418,7 @@ export default function MobilePlanning() {
         </div>
       </Spin>
 
-      <button type="button" className="m-fab" onClick={() => setSheetOpen(true)}>
+      <button type="button" id="m-draft-fab" className="m-fab" onClick={() => setSheetOpen(true)}>
         <ProjectOutlined />
         <span>编制计划</span>
         {draft.length > 0 && <i className="m-fab-badge">{draft.length}</i>}
@@ -423,7 +479,7 @@ export default function MobilePlanning() {
                 {woRows.map((it, idx) => {
                   const unassigned = !it.machine || it.machine === '未分配';
                   return (
-                    <div className="m-drow" key={it.rowId}>
+                    <div className={`m-drow ${freshRowId === it.rowId ? 'fresh' : ''}`} key={it.rowId}>
                       <div className="m-drow-top">
                         <span className="m-drow-seq">{idx + 1}</span>
                         <div className="m-drow-info">
@@ -606,7 +662,7 @@ export default function MobilePlanning() {
                 <button
                   type="button"
                   className="m-btn primary full"
-                  onClick={() => { addToDraft(detailWo); setDetailWo(null); }}
+                  onClick={(e) => { addToDraft(detailWo, e.currentTarget); setDetailWo(null); }}
                 >
                   <PlusOutlined /> 加入编制计划
                 </button>
