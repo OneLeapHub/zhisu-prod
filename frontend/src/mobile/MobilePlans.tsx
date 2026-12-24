@@ -8,7 +8,7 @@ import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
-import type { PlanItem, ProductionPlan, QtyChange } from '../types';
+import type { PlanItem, PlanWo, ProductionPlan, QtyChange } from '../types';
 import { fmtDateTime, num } from '../utils/format';
 
 const REASONS = ['订单追加', '订单减少', '插单调整', '机台产能调整', '物料异常', '其他'];
@@ -44,6 +44,23 @@ export default function MobilePlans() {
   const [reason, setReason] = useState('订单追加');
   const [remark, setRemark] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailItem, setDetailItem] = useState<PlanItem | null>(null);
+  const [detailWo, setDetailWo] = useState<PlanWo | null>(null);
+
+  const openDetail = async (item: PlanItem) => {
+    setDetailItem(item);
+    setDetailWo(null);
+    setDetailOpen(true);
+    setDetailLoading(true);
+    try {
+      const list = await api.get<PlanWo[]>('/plan-work-orders', { params: { keyword: item.woNo } }).catch(() => [] as PlanWo[]);
+      setDetailWo((list || []).find((w) => w.planWoNo === item.woNo) || null);
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   const loadChanges = async (d: string, list: PlanItem[]) => {
     const changed = list.filter((it) => num(it.qty) !== num(it.reqQty));
@@ -236,7 +253,13 @@ export default function MobilePlans() {
                       <div className={`m-plan-item ${isMachine ? 'is-machine' : ''}`} key={it.rowId}>
                         <div className="m-item-l1">
                           <span className="m-item-seq">{idx + 1}</span>
-                          <span className="m-item-wo">{it.woNo || it.machine}</span>
+                          {isMachine ? (
+                            <span className="m-item-wo">{it.machine}</span>
+                          ) : (
+                            <button type="button" className="m-item-wo m-item-wo-btn" onClick={() => openDetail(it)}>
+                              {it.woNo}
+                            </button>
+                          )}
                           {!isMachine && <span className="m-item-machine">{it.machine}</span>}
                           <span className={`st ${STATUS_CLASS[it.machineState] || 'st-gray'}`}>{it.machineState || '—'}</span>
                           {isMachine && <span className="m-item-tag">机台登记</span>}
@@ -314,6 +337,84 @@ export default function MobilePlans() {
           </>
         )}
       </Spin>
+
+      <Modal
+        open={detailOpen}
+        title={null}
+        footer={null}
+        centered
+        width="92%"
+        closable={false}
+        rootClassName="m-modal"
+        onCancel={() => setDetailOpen(false)}
+      >
+        {detailItem && (
+          <div className="m-detail">
+            <div className="m-detail-head">
+              <div>
+                <div className="m-detail-kicker">工单详情 · 来源：金蝶云星空</div>
+                <div className="m-detail-title">
+                  <h3>{detailItem.woNo}</h3>
+                  <span className="m-chip green">已排产</span>
+                </div>
+                <div className="m-qc-msub">{detailItem.machine} · {detailItem.machineState} · {date}</div>
+              </div>
+              <button type="button" className="m-sheet-close" onClick={() => setDetailOpen(false)} aria-label="关闭">
+                <CloseOutlined />
+              </button>
+            </div>
+            <Spin spinning={detailLoading}>
+              <div className="m-detail-grid">
+                <div className="d-f"><label>品名</label><div className="v">{detailWo?.name || detailItem.name || '—'}</div></div>
+                <div className="d-f"><label>用料</label><div className="v">{detailWo?.material || detailItem.material || '—'}</div></div>
+                <div className="d-f"><label>对应成品（状态）</label><div className="v">{detailWo?.finished || detailItem.finishedState || '—'}</div></div>
+                <div className="d-f"><label>客户料号 / 规格</label><div className="v">{detailWo?.spec || detailItem.spec || '—'}</div></div>
+                <div className="d-f"><label>客户</label><div className="v">{detailWo?.customer || detailItem.customer || '—'}</div></div>
+                <div className="d-f"><label>销售代表</label><div className="v">{detailWo?.sales || detailItem.sales || '—'}</div></div>
+                <div className="d-f"><label>模具号</label><div className="v">{detailWo?.mold || detailItem.mold || '—'}</div></div>
+                <div className="d-f"><label>需求数量</label><div className="v qty">{num(detailWo?.qty ?? detailItem.reqQty).toLocaleString()}</div></div>
+                {(detailWo?.process || detailItem.process) && (
+                  <div className="d-f"><label>工艺要求</label><div className="v">{detailWo?.process || detailItem.process}</div></div>
+                )}
+                {detailWo?.cavities != null && (
+                  <div className="d-f"><label>穴数</label><div className="v">{detailWo.cavities}</div></div>
+                )}
+                <div className="d-f"><label>当前计划数量</label><div className="v qty">{num(detailItem.qty).toLocaleString()}</div></div>
+                <div className="d-f"><label>变更差额</label><div className={`v ${num(detailItem.qty) - num(detailItem.reqQty) > 0 ? 'plus' : num(detailItem.qty) - num(detailItem.reqQty) < 0 ? 'minus' : ''}`}>{num(detailItem.qty) - num(detailItem.reqQty) === 0 ? '0' : `${num(detailItem.qty) - num(detailItem.reqQty) > 0 ? '+' : ''}${num(detailItem.qty) - num(detailItem.reqQty)}`}</div></div>
+                <div className="d-f"><label>开工日期</label><div className="v">{detailWo?.startDate || detailItem.startDate || '—'}</div></div>
+                <div className="d-f"><label>下达日期</label><div className="v">{detailWo?.releaseDate || detailItem.releaseDate || '—'}</div></div>
+                <div className="d-f span2"><label>工单备注</label><div className={`v ${detailWo?.remark ? '' : 'muted'}`}>{detailWo?.remark || '无'}</div></div>
+                <div className="d-f span2"><label>计划备注</label><div className={`v ${detailItem.remark ? '' : 'muted'}`}>{detailItem.remark || detailWo?.planRemark || '无'}</div></div>
+                <div className="d-f"><label>计划单号</label><div className="v">{plan?.planNo || '—'}</div></div>
+                <div className="d-f"><label>发布时间</label><div className="v">{fmtDateTime(plan?.publishedAt)}</div></div>
+              </div>
+              {(changesMap[detailItem.rowId] || []).length > 0 && (
+                <>
+                  <div className="m-detail-section-title">数量变更记录</div>
+                  <div className="m-qc-log" style={{ marginLeft: 0 }}>
+                    {(changesMap[detailItem.rowId] || []).map((c, ci) => (
+                      <div className="m-qc-log-row" key={c.id || ci}>
+                        <div>
+                          第 {ci + 1} 次 · 数量 <s>{num(c.beforeQty).toLocaleString()}</s>
+                          <span className="to"> → </span>
+                          <b>{num(c.afterQty).toLocaleString()}</b> · 原因：<b>{c.reason || '未填写'}</b>
+                        </div>
+                        {c.remark && <div>备注：{c.remark}</div>}
+                        <span className="m-qc-log-meta">
+                          {c.changedAt ? fmtDateTime(c.changedAt) : '—'} · 操作人 {c.changedBy || '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </Spin>
+            <div className="m-detail-foot">
+              <button type="button" className="m-btn primary full" onClick={() => setDetailOpen(false)}>关闭</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={changeOpen}

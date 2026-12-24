@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DatePicker, Button, Table, Tag, Space, Modal, Form, InputNumber, Input, Select, Drawer, Popconfirm, message, Empty, Spin } from 'antd';
+import { DatePicker, Button, Table, Tag, Space, Modal, Form, InputNumber, Input, Select, Drawer, Popconfirm, message, Empty, Spin, Descriptions } from 'antd';
 import { EditOutlined, HistoryOutlined, ReloadOutlined, RollbackOutlined, DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
-import type { PlanItem, ProductionPlan, QtyChange } from '../types';
+import type { PlanItem, PlanWo, ProductionPlan, QtyChange } from '../types';
 import { exportExcel, fmtDateTime, num } from '../utils/format';
 
 const REASONS = ['订单追加', '订单减少', '插单调整', '机台产能调整', '物料异常', '其他'];
@@ -25,6 +25,29 @@ export default function PlansPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyRows, setHistoryRows] = useState<QtyChange[]>([]);
   const [historyTitle, setHistoryTitle] = useState('');
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailItem, setDetailItem] = useState<PlanItem | null>(null);
+  const [detailWo, setDetailWo] = useState<PlanWo | null>(null);
+  const [detailChanges, setDetailChanges] = useState<QtyChange[]>([]);
+
+  const openDetail = async (item: PlanItem) => {
+    setDetailItem(item);
+    setDetailWo(null);
+    setDetailChanges([]);
+    setDetailOpen(true);
+    setDetailLoading(true);
+    try {
+      const [list, changes] = await Promise.all([
+        api.get<PlanWo[]>('/plan-work-orders', { params: { keyword: item.woNo } }).catch(() => [] as PlanWo[]),
+        api.get<QtyChange[]>(`/production-plans/by-date/${date}/items/${item.rowId}/qty-changes`).catch(() => [] as QtyChange[]),
+      ]);
+      setDetailWo((list || []).find((w) => w.planWoNo === item.woNo) || null);
+      setDetailChanges([...(changes || [])].sort((a, b) => (a.id || 0) - (b.id || 0)));
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   const load = async (d = date) => {
     setLoading(true);
@@ -193,7 +216,20 @@ export default function PlansPage() {
             columns={[
               { title: '机台', dataIndex: 'machine', width: 66, fixed: 'left' },
               { title: '机台状态', dataIndex: 'machineState', width: 88, render: (v) => <Tag color={v === '生产' ? 'green' : v === '待调机' ? 'orange' : 'default'}>{v || '—'}</Tag> },
-              { title: '工单号', dataIndex: 'woNo', width: 142 },
+              {
+                title: '工单号', dataIndex: 'woNo', width: 150,
+                render: (v: string, r: PlanItem) => (v ? (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, height: 'auto', fontWeight: 600 }}
+                    title="点击查看完整工单信息"
+                    onClick={() => openDetail(r)}
+                  >
+                    {v}
+                  </Button>
+                ) : <span style={{ color: '#94a3b8' }}>机台登记</span>),
+              },
               { title: '产品名称', dataIndex: 'name', width: 170, ellipsis: true },
               { title: '原料', dataIndex: 'material', width: 80 },
               { title: '规格', dataIndex: 'spec', width: 150, ellipsis: true },
@@ -253,6 +289,78 @@ export default function PlansPage() {
               </Form.Item>
             </Form>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={detailOpen}
+        title={`工单详情${detailItem?.woNo ? ` · ${detailItem.woNo}` : ''}`}
+        onCancel={() => setDetailOpen(false)}
+        footer={<Button onClick={() => setDetailOpen(false)}>关闭</Button>}
+        width={780}
+        destroyOnClose
+      >
+        {detailItem && (
+          <Spin spinning={detailLoading}>
+            <div style={{ maxHeight: '68vh', overflowY: 'auto', paddingRight: 4 }}>
+              <div style={{ fontWeight: 700, margin: '2px 0 8px', color: '#1f3a52' }}>工单信息</div>
+              <Descriptions bordered size="small" column={2} labelStyle={{ width: 108, whiteSpace: 'nowrap' }}>
+                <Descriptions.Item label="工单号">{detailItem.woNo || '—'}</Descriptions.Item>
+                <Descriptions.Item label="产品名称">{detailWo?.name || detailItem.name || '—'}</Descriptions.Item>
+                <Descriptions.Item label="原料 / 物料">{detailWo?.material || detailItem.material || '—'}</Descriptions.Item>
+                <Descriptions.Item label="规格">{detailWo?.spec || detailItem.spec || '—'}</Descriptions.Item>
+                <Descriptions.Item label="需求数量">{detailWo?.qty != null ? num(detailWo.qty).toLocaleString() : num(detailItem.reqQty).toLocaleString()}</Descriptions.Item>
+                <Descriptions.Item label="完工状态">{detailWo?.finished || detailItem.finishedState || '—'}</Descriptions.Item>
+                <Descriptions.Item label="客户">{detailWo?.customer || detailItem.customer || '—'}</Descriptions.Item>
+                <Descriptions.Item label="销售代表">{detailWo?.sales || detailItem.sales || '—'}</Descriptions.Item>
+                <Descriptions.Item label="模具号">{detailWo?.mold || detailItem.mold || '—'}</Descriptions.Item>
+                <Descriptions.Item label="工艺要求">{detailWo?.process || detailItem.process || '—'}</Descriptions.Item>
+                <Descriptions.Item label="穴数">{detailWo?.cavities ?? '—'}</Descriptions.Item>
+                <Descriptions.Item label="开工日期">{detailWo?.startDate || detailItem.startDate || '—'}</Descriptions.Item>
+                <Descriptions.Item label="下达日期">{detailWo?.releaseDate || detailItem.releaseDate || '—'}</Descriptions.Item>
+                <Descriptions.Item label="工单备注">{detailWo?.remark || '—'}</Descriptions.Item>
+                <Descriptions.Item label="计划备注" span={2}>{detailItem.remark || detailWo?.planRemark || '—'}</Descriptions.Item>
+              </Descriptions>
+
+              <div style={{ fontWeight: 700, margin: '16px 0 8px', color: '#1f3a52' }}>当前排产信息</div>
+              <Descriptions bordered size="small" column={2} labelStyle={{ width: 108, whiteSpace: 'nowrap' }}>
+                <Descriptions.Item label="计划单号">{plan?.planNo || '—'}</Descriptions.Item>
+                <Descriptions.Item label="排产日期">{date}</Descriptions.Item>
+                <Descriptions.Item label="机台">{detailItem.machine || '—'}</Descriptions.Item>
+                <Descriptions.Item label="机台状态">{detailItem.machineState || '—'}</Descriptions.Item>
+                <Descriptions.Item label="需求数量">{num(detailItem.reqQty).toLocaleString()}</Descriptions.Item>
+                <Descriptions.Item label="当前计划数量"><b>{num(detailItem.qty).toLocaleString()}</b></Descriptions.Item>
+                <Descriptions.Item label="变更差额">
+                  {num(detailItem.qty) - num(detailItem.reqQty) === 0 ? '0' : (
+                    <Tag color={num(detailItem.qty) - num(detailItem.reqQty) > 0 ? 'blue' : 'red'} style={{ marginInlineEnd: 0 }}>
+                      {num(detailItem.qty) - num(detailItem.reqQty) > 0 ? '+' : ''}{num(detailItem.qty) - num(detailItem.reqQty)}
+                    </Tag>
+                  )}
+                </Descriptions.Item>
+                <Descriptions.Item label="发布时间">{fmtDateTime(plan?.publishedAt)}</Descriptions.Item>
+              </Descriptions>
+
+              <div style={{ fontWeight: 700, margin: '16px 0 8px', color: '#1f3a52' }}>
+                数量变更记录 <span style={{ fontWeight: 400, fontSize: 12, color: '#7b8fa0' }}>（共 {detailChanges.length} 次）</span>
+              </div>
+              <Table<QtyChange>
+                rowKey="id"
+                size="small"
+                pagination={false}
+                dataSource={detailChanges}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数量变更记录" /> }}
+                columns={[
+                  { title: '时间', dataIndex: 'changedAt', width: 142, render: (v) => fmtDateTime(v) },
+                  { title: '变更前', dataIndex: 'beforeQty', width: 76, align: 'right' },
+                  { title: '差额', dataIndex: 'deltaQty', width: 78, align: 'right', render: (v) => <Tag color={v >= 0 ? 'blue' : 'red'}>{v > 0 ? '+' : ''}{v}</Tag> },
+                  { title: '变更后', dataIndex: 'afterQty', width: 76, align: 'right' },
+                  { title: '原因', dataIndex: 'reason', width: 104 },
+                  { title: '备注', dataIndex: 'remark', ellipsis: true },
+                  { title: '操作人', dataIndex: 'changedBy', width: 86 },
+                ]}
+              />
+            </div>
+          </Spin>
         )}
       </Modal>
 
