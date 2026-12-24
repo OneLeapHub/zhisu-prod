@@ -8,6 +8,9 @@ backend/target/
 backend/data/
 *.log
 
+# 导出压缩包
+*.zip
+
 # 部署证书与备份文件（不提交到仓库）
 deploy/certs/
 deploy/backups/*.sql.gz

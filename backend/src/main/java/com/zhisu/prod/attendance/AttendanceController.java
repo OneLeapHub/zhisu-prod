@@ -119,7 +119,7 @@ public class AttendanceController {
     }
 
     @PostMapping("/sync-feishu")
-    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','SUPERVISOR','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> syncFeishu(@RequestBody(required = false) Map<String, Object> body) {
         String m = body != null && body.get("month") != null ? String.valueOf(body.get("month")) : defaultMonth;

@@ -99,7 +99,9 @@ export default function DashboardPage() {
         <Space wrap>
           <Button type="primary" onClick={() => navigate('/planning')}>排产编制</Button>
           <Button onClick={() => navigate('/reports')}>查看生产报表</Button>
+          <Button onClick={() => navigate('/worklogs')}>报工记录</Button>
           <Button onClick={() => navigate('/attendance')}>考勤管理</Button>
+          <Button onClick={() => navigate('/orders')}>工单管理</Button>
         </Space>
       </div>
 

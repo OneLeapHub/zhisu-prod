@@ -62,7 +62,7 @@ public class WorkLogController {
     }
 
     @PostMapping("/sync")
-    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','SUPERVISOR','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> sync(@RequestBody(required = false) Map<String, Object> body) {
         String date = body == null ? null : text(body.get("date"), null);
