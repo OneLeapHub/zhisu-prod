@@ -8,7 +8,7 @@ import type { PlanItem, PlanWo, ProductionPlan } from '../types';
 import { num, fmtDateTime } from '../utils/format';
 
 const MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
-const STATES = ['待调机', '待换模', '清机换料', '生产', '流水线', '停机'];
+const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
 
 export default function PlanningPage() {
   const navigate = useNavigate();
@@ -332,7 +332,7 @@ export default function PlanningPage() {
                 onChange={setStatusMachine}
               />
               <Select
-                style={{ width: 120 }}
+                style={{ width: 168 }}
                 value={statusState}
                 options={STATES.map((s) => ({ label: s, value: s }))}
                 onChange={setStatusState}
@@ -357,7 +357,7 @@ export default function PlanningPage() {
             pagination={false}
             dataSource={draft}
             locale={{ emptyText: <Empty description="从上方可用工单加入草稿后在此分配机台" /> }}
-            scroll={{ x: 1360 }}
+            scroll={{ x: 1414 }}
             columns={[
               {
                 title: '机台', width: 100, fixed: 'left',
@@ -373,11 +373,11 @@ export default function PlanningPage() {
                 ),
               },
               {
-                title: '机台状态', width: 112,
+                title: '机台状态', width: 170,
                 render: (_: any, r: PlanItem) => (
                   <Select
                     size="small"
-                    style={{ width: 96 }}
+                    style={{ width: 152 }}
                     value={r.machineState}
                     options={STATES.map((s) => ({ label: s, value: s }))}
                     onChange={(v) => patchItem(r.rowId, { machineState: v })}
