@@ -68,7 +68,7 @@ export default function LoginPage() {
             <div className="login-feature">工单协同 · 全流程状态锁定</div>
           </div>
         </div>
-        <div style={{ fontSize: 11, opacity: .55, position: 'relative', zIndex: 1 }}>
+        <div style={{ fontSize: 12, opacity: .58, position: 'relative', zIndex: 1 }}>
           智塑云 v1.0.0 · React + TypeScript + Ant Design · Spring Boot 3 + MySQL
         </div>
       </div>
@@ -88,7 +88,7 @@ export default function LoginPage() {
           >
             飞书登录（主方式）
           </Button>
-          <Divider plain style={{ fontSize: 11, color: '#8b9aa5', margin: '12px 0' }}>本地账号密码登录（兜底）</Divider>
+          <Divider plain style={{ fontSize: 12, color: '#8b9aa5', margin: '16px 0' }}>本地账号密码登录（兜底）</Divider>
 
           <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ username: 'zhangwei', password: '123456' }}>
             <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>

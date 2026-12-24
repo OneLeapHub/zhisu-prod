@@ -142,3 +142,225 @@ body {
 .basis-upload-preview { position: relative; display: block; width: 100%; border: 1px solid #d9e2ea; border-radius: 7px; overflow: hidden; cursor: pointer; background: #f5f8fa; }
 .basis-upload-preview img { display: block; width: 100%; max-height: 190px; object-fit: contain; }
 .basis-upload-preview span { position: absolute; right: 0; bottom: 0; left: 0; padding: 4px 8px; background: rgba(15, 44, 70, .62); color: #fff; font-size: 12px; text-align: center; }
+
+/* ============ 全站可读性与排版优化 ============ */
+:root {
+  --page-bg: #f1f5f8;
+  --panel-border: #dee8ef;
+  --text-main: #1c3648;
+  --text-regular: #486072;
+  --text-muted: #7f93a1;
+}
+
+body {
+  background: var(--page-bg);
+  color: var(--text-main);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 页面框架与标题 */
+.page-shell {
+  width: 100%;
+  max-width: 1760px;
+  margin: 0 auto;
+  padding: 20px 24px 32px;
+}
+.page-head {
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.page-title {
+  font-size: 22px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #14394f;
+  letter-spacing: .3px;
+}
+.page-sub {
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #6f8493;
+}
+.toolbar { gap: 10px; }
+
+/* 顶部与侧边导航 */
+.ant-layout-sider {
+  background: linear-gradient(180deg, #102c43 0%, #0c2234 100%) !important;
+}
+.ant-layout-sider .ant-menu-dark {
+  background: transparent;
+}
+.ant-layout-sider .ant-menu-dark .ant-menu-item {
+  height: 44px;
+  line-height: 44px;
+  margin: 5px 10px;
+  width: calc(100% - 20px);
+  border-radius: 9px;
+  font-size: 14px;
+  color: rgba(255,255,255,.76);
+}
+.ant-layout-sider .ant-menu-dark .ant-menu-item:hover {
+  background: rgba(255,255,255,.08);
+  color: #fff;
+}
+.ant-layout-sider .ant-menu-dark .ant-menu-item-selected {
+  background: linear-gradient(90deg, rgba(44,155,196,.34), rgba(20,134,109,.24));
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 #58c2e0;
+}
+.ant-layout-sider .ant-menu-dark .ant-menu-item .anticon {
+  font-size: 16px;
+}
+.ant-layout-header {
+  height: 64px !important;
+  line-height: 64px !important;
+  padding: 0 24px !important;
+  background: rgba(255,255,255,.94) !important;
+  border-bottom: 1px solid #e1eaf0 !important;
+  box-shadow: 0 2px 10px rgba(17, 52, 75, .04);
+  backdrop-filter: blur(10px);
+}
+.ant-layout-content { min-width: 0; }
+
+/* 指标卡 */
+.stat-grid { gap: 16px; margin-bottom: 18px; }
+.stat-card {
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  padding: 18px 20px;
+  box-shadow: 0 3px 12px rgba(17, 52, 75, .05);
+}
+.stat-card::before { width: 4px; border-radius: 0 4px 4px 0; }
+.stat-label { font-size: 13px; color: #6b8190; }
+.stat-value {
+  font-size: 28px;
+  line-height: 1.25;
+  margin-top: 7px;
+  color: #12374d;
+  letter-spacing: -.3px;
+}
+.stat-hint { font-size: 12px; line-height: 1.5; margin-top: 5px; color: #8296a3; }
+
+/* 面板与卡片 */
+.panel {
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  padding: 18px 20px;
+  box-shadow: 0 3px 12px rgba(17, 52, 75, .045);
+}
+.panel + .panel { margin-top: 16px; }
+.panel-title {
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: #163b51;
+  margin-bottom: 14px;
+}
+
+/* 表格：更大的字号、行距和呼吸感 */
+.ant-table-wrapper .ant-table {
+  font-size: 13.5px;
+  color: #2e4a5c;
+}
+.ant-table-wrapper .ant-table-thead > tr > th {
+  background: #f5f9fb !important;
+  color: #3d596b !important;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 11px 12px !important;
+  border-bottom: 1px solid #e1ebf1 !important;
+}
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  padding: 11px 12px !important;
+  border-bottom: 1px solid #edf3f6 !important;
+  line-height: 1.55;
+}
+.ant-table-wrapper .ant-table-tbody > tr:hover > td {
+  background: #f6fbfd !important;
+}
+.ant-table-wrapper .ant-table-tbody > tr:last-child > td { border-bottom: 0 !important; }
+.ant-table-wrapper .ant-table .ant-btn-sm { font-size: 13px; height: 28px; padding: 0 8px; }
+.ant-table-wrapper .ant-table .ant-tag { font-size: 12px; line-height: 20px; padding-inline: 8px; }
+
+/* 按钮、输入框、下拉框 */
+.ant-btn { font-size: 14px; height: 36px; border-radius: 8px; padding-inline: 15px; }
+.ant-btn-sm { height: 28px; font-size: 12.5px; padding-inline: 10px; }
+.ant-btn-link { height: auto; padding-inline: 4px; }
+.ant-btn-primary { box-shadow: 0 4px 10px rgba(15, 92, 140, .2); }
+input.ant-input,
+.ant-input-affix-wrapper,
+.ant-input-number,
+.ant-select-single:not(.ant-select-sm) .ant-select-selector,
+.ant-picker:not(.ant-picker-small) {
+  height: 36px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+.ant-input-affix-wrapper > input.ant-input { height: 30px; }
+.ant-select-single:not(.ant-select-sm) .ant-select-selector .ant-select-selection-item,
+.ant-select-single:not(.ant-select-sm) .ant-select-selector .ant-select-selection-placeholder {
+  line-height: 34px;
+}
+.ant-input-number-input { height: 34px; }
+textarea.ant-input { border-radius: 8px; font-size: 14px; line-height: 1.6; padding: 9px 12px; }
+.ant-form-item { margin-bottom: 18px; }
+.ant-form-item .ant-form-item-label > label { font-size: 13.5px; color: #3c586a; }
+
+/* 弹窗、抽屉、描述列表 */
+.ant-modal .ant-modal-content { padding: 22px 24px; border-radius: 14px; }
+.ant-modal .ant-modal-title { font-size: 17px; line-height: 1.45; color: #14394f; }
+.ant-modal .ant-modal-header { margin-bottom: 16px; }
+.ant-drawer .ant-drawer-header { padding: 16px 22px; }
+.ant-drawer .ant-drawer-title { font-size: 16px; }
+.ant-drawer .ant-drawer-body { padding: 18px 22px; }
+.ant-descriptions .ant-descriptions-item-label { font-size: 13px; color: #5f7787; }
+.ant-descriptions .ant-descriptions-item-content { font-size: 13.5px; color: #234354; }
+.ant-tabs .ant-tabs-tab { font-size: 14px; }
+.ant-tag { font-size: 12px; padding-inline: 8px; line-height: 21px; }
+
+/* 登录页 */
+.login-page { background: #edf3f7; }
+.login-title { font-size: 36px; line-height: 1.25; }
+.login-desc { font-size: 15px; line-height: 1.85; }
+.login-feature { font-size: 13px; line-height: 1.6; padding: 12px 14px; border-radius: 8px; }
+.login-card {
+  max-width: 420px;
+  border-radius: 14px;
+  padding: 36px 34px 28px;
+  border-color: #dce7ee;
+  box-shadow: 0 20px 48px rgba(15, 50, 75, .11);
+}
+.login-card h2 { font-size: 24px; margin-bottom: 6px; }
+.login-card .hint { font-size: 13.5px; margin-bottom: 22px; line-height: 1.6; }
+.login-card .ant-input,
+.login-card .ant-input-affix-wrapper { height: 44px; font-size: 15px; }
+.login-card .ant-btn { height: 44px; font-size: 15px; font-weight: 600; }
+.demo-accounts { font-size: 12.5px; line-height: 1.9; padding: 12px 14px; border-radius: 8px; }
+
+/* 排产编制草稿区 */
+.draft-title { font-size: 20px; }
+.draft-sub { font-size: 13px; line-height: 1.7; }
+.draft-chip { font-size: 13px; padding: 5px 13px; }
+.draft-chip b { font-size: 15px; }
+.draft-datebar { gap: 12px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; }
+.draft-date-hint, .draft-status-label span { font-size: 12.5px; }
+.draft-status-label b { font-size: 14px; }
+.draft-empty-title { font-size: 17px; }
+.draft-empty-desc { font-size: 13.5px; line-height: 1.85; }
+
+@media (max-width: 1200px) {
+  .page-shell { padding: 16px 16px 26px; }
+  .stat-grid { gap: 12px; }
+}
+@media (max-width: 960px) {
+  .page-title { font-size: 20px; }
+  .stat-card { padding: 15px 16px; }
+  .stat-value { font-size: 24px; }
+  .panel { padding: 15px 16px; }
+}
+
+.ant-layout { background: var(--page-bg); }
+.ant-layout-content { background: transparent; }

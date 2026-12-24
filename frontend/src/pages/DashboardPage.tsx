@@ -67,10 +67,10 @@ export default function DashboardPage() {
     });
     return {
       tooltip: { trigger: 'axis' },
-      legend: { data: ['计划数量', '实际产量'], right: 10, top: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 42, right: 18, top: 34, bottom: 26 },
-      xAxis: { type: 'category', data: dates.map((d) => d.format('MM-DD')), axisLabel: { fontSize: 11 } },
-      yAxis: { type: 'value', axisLabel: { fontSize: 11 }, splitLine: { lineStyle: { color: '#eef2f5' } } },
+      legend: { data: ['计划数量', '实际产量'], right: 10, top: 0, textStyle: { fontSize: 12 } },
+      grid: { left: 46, right: 20, top: 38, bottom: 28 },
+      xAxis: { type: 'category', data: dates.map((d) => d.format('MM-DD')), axisLabel: { fontSize: 12 } },
+      yAxis: { type: 'value', axisLabel: { fontSize: 12 }, splitLine: { lineStyle: { color: '#edf2f6' } } },
       series: [
         { name: '计划数量', type: 'bar', barWidth: 16, data: planSeries, itemStyle: { color: '#0f5c8c', borderRadius: [3, 3, 0, 0] } },
         { name: '实际产量', type: 'line', smooth: true, data: actualSeries, lineStyle: { color: '#14866d', width: 2.5 }, itemStyle: { color: '#14866d' }, symbolSize: 6 },
@@ -80,7 +80,7 @@ export default function DashboardPage() {
 
   const statusOption = useMemo(() => ({
     tooltip: { trigger: 'item' },
-    legend: { bottom: 0, textStyle: { fontSize: 11 } },
+    legend: { bottom: 0, textStyle: { fontSize: 12 } },
     series: [{
       type: 'pie', radius: ['48%', '72%'], center: ['50%', '44%'],
       label: { show: false },
@@ -141,7 +141,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <Row gutter={[10, 10]}>
+        <Row gutter={[16, 16]}>
           <Col xs={24} lg={15}>
             <div className="panel">
               <div className="panel-title">近 7 日计划与实际产量趋势</div>
@@ -158,7 +158,7 @@ export default function DashboardPage() {
           )}
         </Row>
 
-        <div className="panel" style={{ marginTop: 10 }}>
+        <div className="panel" style={{ marginTop: 16 }}>
           <div className="panel-title">
             <span>今日排产明细</span>
             <Button type="link" size="small" onClick={() => navigate('/plans')}>查看全部</Button>

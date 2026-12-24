@@ -58,16 +58,16 @@ function DesktopLayout() {
         trigger={null}
         breakpoint="lg"
         collapsedWidth={0}
-        width={196}
+        width={220}
         onBreakpoint={(broken) => setCollapsed(broken)}
         style={{ position: 'sticky', top: 0, height: '100vh', zIndex: 20 }}
       >
-        <div style={{ height: 52, display: 'flex', alignItems: 'center', gap: 8, padding: '0 16px', color: '#fff', borderBottom: '1px solid rgba(255,255,255,.08)' }}>
-          <div style={{ width: 26, height: 26, borderRadius: 5, background: 'linear-gradient(135deg,#2c9bc4,#14866d)', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 13 }}>塑</div>
+        <div style={{ height: 64, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', color: '#fff', borderBottom: '1px solid rgba(255,255,255,.09)' }}>
+          <div style={{ width: 32, height: 32, borderRadius: 8, background: 'linear-gradient(135deg,#2c9bc4,#14866d)', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 15 }}>塑</div>
           {!collapsed && (
             <div>
-              <div style={{ fontSize: 14, fontWeight: 700, lineHeight: '16px', letterSpacing: 1 }}>智塑云</div>
-              <div style={{ fontSize: 10, opacity: .65, letterSpacing: .5 }}>注塑车间生产管理</div>
+              <div style={{ fontSize: 16, fontWeight: 700, lineHeight: '20px', letterSpacing: 1.2 }}>智塑云</div>
+              <div style={{ fontSize: 11.5, opacity: .72, letterSpacing: .4, marginTop: 1 }}>注塑车间生产管理</div>
             </div>
           )}
         </div>
@@ -77,9 +77,9 @@ function DesktopLayout() {
           selectedKeys={[location.pathname]}
           items={menuItems}
           onClick={({ key }) => navigate(key)}
-          style={{ borderInlineEnd: 0, marginTop: 6 }}
+          style={{ borderInlineEnd: 0, marginTop: 10 }}
         />
-        <div style={{ position: 'absolute', bottom: 10, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,.35)', fontSize: 10 }}>
+        <div style={{ position: 'absolute', bottom: 12, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,.38)', fontSize: 11 }}>
           {collapsed ? 'v1.0.0' : '智塑云 v1.0.0'}
         </div>
       </Sider>
@@ -91,11 +91,11 @@ function DesktopLayout() {
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               onClick={() => setCollapsed(!collapsed)}
             />
-            <span style={{ fontWeight: 600, color: '#17384d' }}>注塑车间生产管理系统</span>
+            <span style={{ fontWeight: 600, color: '#17384d', fontSize: 15.5 }}>注塑车间生产管理系统</span>
             <Tag color="blue" style={{ marginInlineStart: 4 }}>业务日期 {today}</Tag>
           </Space>
-          <Space size={10}>
-            <span style={{ color: '#647987', fontSize: 12 }} className="hide-mobile">{user?.department}</span>
+          <Space size={12}>
+            <span style={{ color: '#647987', fontSize: 13 }} className="hide-mobile">{user?.department}</span>
             <Dropdown
               menu={{
                 items: [
@@ -106,8 +106,8 @@ function DesktopLayout() {
               }}
             >
               <Space style={{ cursor: 'pointer' }}>
-                <Avatar size={28} style={{ background: '#0f5c8c' }} icon={<UserOutlined />} />
-                <span style={{ fontWeight: 600 }}>{user?.displayName}</span>
+                <Avatar size={30} style={{ background: '#0f5c8c' }} icon={<UserOutlined />} />
+                <span style={{ fontWeight: 600, fontSize: 14 }}>{user?.displayName}</span>
                 <Tag color={user?.role === 'STAT' ? 'green' : user?.role === 'ADMIN' ? 'purple' : 'blue'} style={{ marginInlineEnd: 0 }}>
                   {ROLE_LABEL[user?.role || ''] || user?.role}
                 </Tag>
