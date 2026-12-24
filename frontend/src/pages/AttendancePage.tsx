@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DatePicker, Button, Input, InputNumber, Select, Table, Tooltip, Drawer, Spin, Empty, message, Tag,
+  DatePicker, Button, Input, InputNumber, Select, Table, Tooltip, Drawer, Modal, Spin, Empty, message, Tag,
 } from 'antd';
 import {
   SearchOutlined, ReloadOutlined, SyncOutlined, RightOutlined, LeftOutlined, UndoOutlined,
@@ -17,9 +17,11 @@ type GroupKey = 'mgmt' | 'worker';
 type ViewMode = 'calendar' | 'week' | 'summary';
 
 const GROUP_META: Record<GroupKey, { label: string; short: string; defaultStd: number }> = {
-  mgmt: { label: '管理技术支持岗', short: '管理技术支持岗', defaultStd: 8 },
+  mgmt: { label: '管理技术支持岗', short: '管理技术支持岗', defaultStd: 12 },
   worker: { label: '注塑打槽工', short: '注塑打槽工', defaultStd: 12 },
 };
+const DEFAULT_HOURS = 12;
+const HOUR_PRESETS = [0, 6, 12];
 
 const STATUS_ORDER = [
   'present', 'rest', 'away', 'official', 'personal', 'sick', 'late', 'early', 'off', 'absent', 'empty',
@@ -79,7 +81,7 @@ export default function AttendancePage() {
   const [showHours, setShowHours] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('calendar');
   const [weekOffset, setWeekOffset] = useState(0);
-  const [stdInput, setStdInput] = useState<number>(8);
+  const [stdInput, setStdInput] = useState<number>(12);
 
   const [undoStack, setUndoStack] = useState<UndoItem[]>([]);
   const [drawer, setDrawer] = useState<{ empId: string; date: string } | null>(null);
@@ -328,11 +330,10 @@ export default function AttendancePage() {
 
   const chooseDraftStatus = (status: string) => {
     if (!drawer) return;
-    const std = stdForEmp(drawer.empId);
     let hours = draft.hours;
-    if (status === 'present') hours = std;
+    if (status === 'present') hours = DEFAULT_HOURS;
     else if (['rest', 'away', 'personal', 'sick', 'off', 'absent', 'empty'].includes(status)) hours = 0;
-    else if (status === 'official') hours = draft.hours > 0 ? draft.hours : std;
+    else if (status === 'official') hours = draft.hours > 0 ? draft.hours : DEFAULT_HOURS;
     setDraft((d) => ({ ...d, status, hours }));
   };
 
@@ -585,7 +586,6 @@ export default function AttendancePage() {
   const drawerOrders: any[] = Array.isArray(drawerCell.orders) ? drawerCell.orders : [];
   const drawerReportTotal = drawerOrders.reduce((s, o) => s + num(o.hours), 0) || num(drawerCell.report);
   const drawerStd = drawer ? stdForEmp(drawer.empId) : stdForGroup;
-  const hourPresets = Array.from(new Set([0, drawerStd / 2, drawerStd]));
 
   const renderDrawer = () => {
     if (!drawer) return null;
@@ -594,14 +594,21 @@ export default function AttendancePage() {
     const cellMeta = STATUS_META[draft.status] || STATUS_META.empty;
 
     return (
-      <Drawer
+      <Modal
         open={!!drawer}
-        onClose={closeDrawer}
-        width={500}
+        onCancel={closeDrawer}
+        width={520}
+        centered
         closable={false}
-        className="attp-drawer"
-        rootClassName="attp-drawer-root"
-        styles={{ header: { display: 'none' }, body: { padding: 0, display: 'flex', flexDirection: 'column', background: '#f8f5ee' }, footer: { display: 'none' } }}
+        footer={null}
+        className="attp-modal"
+        rootClassName="attp-modal-root"
+        styles={{
+          content: { padding: 0, borderRadius: 18, overflow: 'hidden', background: '#f8f5ee' },
+          header: { display: 'none' },
+          body: { padding: 0, display: 'flex', flexDirection: 'column', background: '#f8f5ee', maxHeight: 'calc(100vh - 48px)' },
+          footer: { display: 'none' },
+        }}
       >
         <div className="attp-dhead">
           <span className="attp-davatar" style={{ background: avatarColor(drawer.empId) }}>{name.slice(0, 1)}</span>
@@ -670,7 +677,7 @@ export default function AttendancePage() {
             <span>工时</span>
           </div>
           <div className="attp-hour-row">
-            {hourPresets.map((h) => (
+            {HOUR_PRESETS.map((h) => (
               <button
                 type="button"
                 key={h}
@@ -722,7 +729,7 @@ export default function AttendancePage() {
             </button>
           </div>
         </div>
-      </Drawer>
+      </Modal>
     );
   };
 

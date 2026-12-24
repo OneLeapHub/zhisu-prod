@@ -711,7 +711,29 @@ button.attp-metric .anticon {
 .attp-tip-line { color: #dfe5ea; }
 .attp-tip-tip { margin-top: 4px; color: #aeb8c2; font-size: 11px; }
 
-/* ---------- 考勤编辑抽屉（图 3） ---------- */
+/* ---------- 考勤编辑弹窗（图 3） ---------- */
+.attp-modal-root .ant-modal {
+  max-width: calc(100vw - 28px);
+  padding-bottom: 0;
+}
+.attp-modal-root .ant-modal-content,
+.attp-modal-root .ant-modal-content .ant-modal-body {
+  padding: 0 !important;
+  border-radius: 18px !important;
+  background: #f8f5ee !important;
+}
+.attp-modal-root .ant-modal-content {
+  overflow: hidden;
+  box-shadow: 0 26px 70px rgba(34, 26, 15, .30), 0 0 0 1px rgba(255, 248, 234, .55);
+}
+.attp-modal-root .ant-modal-body {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+}
+.attp-modal-root .ant-modal-close { display: none; }
+.attp-modal-root .attp-dbody { max-height: calc(100vh - 292px); }
 .attp-drawer-root .ant-drawer-content,
 .attp-drawer .ant-drawer-content { background: #f8f5ee; }
 .attp-drawer .ant-drawer-body {
