@@ -18,7 +18,7 @@ const LABELS: Record<string, string> = {
   id: '编码', name: '名称', materialName: '包材名称', position: '岗位', workshop: '车间',
   team: '班组', shift: '班次', rest: '休息制度', status: '状态', container: '容器',
   type: '类型', color: '颜色', spec: '规格', loadQty: '装载量', unit: '单位', version: '版本',
-  supplier: '供应商', model: '型号', weight: '锁模力/吨位', updatedAt: '更新时间',
+  supplier: '供应商', model: '型号', weight: '克重', updatedAt: '更新时间',
 };
 
 export default function MobileArchives() {

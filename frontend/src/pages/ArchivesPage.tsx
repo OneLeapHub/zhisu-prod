@@ -67,7 +67,7 @@ const SEGMENTS: SegConfig[] = [
       { title: '设备编号', dataIndex: 'id', width: 100 },
       { title: '设备名称', dataIndex: 'name', width: 150 },
       { title: '型号', dataIndex: 'model', width: 130 },
-      { title: '锁模力/吨位', dataIndex: 'weight', width: 110 },
+      { title: '克重', dataIndex: 'weight', width: 110 },
       { title: '状态', dataIndex: 'status', width: 84, render: statusRender },
       { title: '更新时间', dataIndex: 'updatedAt', width: 140, render: (v) => fmtDateTime(v) },
     ],
