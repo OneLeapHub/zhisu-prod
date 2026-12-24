@@ -223,8 +223,8 @@ export default function PlanningPage() {
               { title: '物料', dataIndex: 'material', width: 96 },
               { title: '规格', dataIndex: 'spec', width: 150, ellipsis: true },
               { title: '数量', dataIndex: 'qty', width: 76, align: 'right' },
-              { title: '开始日期', dataIndex: 'startDate', width: 96 },
-              { title: '交期', dataIndex: 'releaseDate', width: 96 },
+              { title: '开工日期', dataIndex: 'startDate', width: 96 },
+              { title: '下达日期', dataIndex: 'releaseDate', width: 96 },
               { title: '客户', dataIndex: 'customer', width: 128, ellipsis: true },
               { title: '模具', dataIndex: 'mold', width: 110 },
               { title: '备注', dataIndex: 'remark', width: 150, ellipsis: true },
@@ -334,7 +334,7 @@ export default function PlanningPage() {
                   />
                 ),
               },
-              { title: '交期', dataIndex: 'releaseDate', width: 96 },
+              { title: '下达日期', dataIndex: 'releaseDate', width: 96 },
               { title: '客户', dataIndex: 'customer', width: 130, ellipsis: true },
               {
                 title: '计划备注', width: 180,
@@ -380,8 +380,8 @@ export default function PlanningPage() {
             <Descriptions.Item label="规格">{detailWo.spec || '—'}</Descriptions.Item>
             <Descriptions.Item label="数量">{detailWo.qty ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="完工状态">{detailWo.finished || '—'}</Descriptions.Item>
-            <Descriptions.Item label="开始日期">{detailWo.startDate || '—'}</Descriptions.Item>
-            <Descriptions.Item label="交期">{detailWo.releaseDate || '—'}</Descriptions.Item>
+            <Descriptions.Item label="开工日期">{detailWo.startDate || '—'}</Descriptions.Item>
+            <Descriptions.Item label="下达日期">{detailWo.releaseDate || '—'}</Descriptions.Item>
             <Descriptions.Item label="客户">{detailWo.customer || '—'}</Descriptions.Item>
             <Descriptions.Item label="模具">{detailWo.mold || '—'}</Descriptions.Item>
             <Descriptions.Item label="工艺">{detailWo.process || '—'}</Descriptions.Item>
