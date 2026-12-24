@@ -30,6 +30,7 @@ public class WorkOrder {
     private String sales;
     private String process;
     private String remark;
+    private String planRemark;
     @TableLogic
     private Integer deleted;
     private LocalDateTime createdAt;

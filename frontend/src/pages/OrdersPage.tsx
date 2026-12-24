@@ -125,7 +125,7 @@ export default function OrdersPage() {
     exportExcel(rows.map((r) => ({
       工单号: r.orderNo, 客户: r.customer, 产品名称: r.name, 型号: r.model, 原料: r.material,
       模具: r.mold, 订单日期: r.orderDate, 需求数量: r.reqQty, 已完工数量: r.doneQty,
-      开工日期: r.startDate, 完工日期: r.finishDate, 状态: r.status, 销售: r.sales, 工艺: r.process, 备注: r.remark,
+      开工日期: r.startDate, 完工日期: r.finishDate, 状态: r.status, 销售: r.sales, 工艺: r.process, 备注: r.remark, 计划备注: r.planRemark,
     })), `工单列表-${dayjs().format('YYYYMMDD')}`, '工单');
   };
 
@@ -272,6 +272,9 @@ export default function OrdersPage() {
           </div>
           <Form.Item name="remark" label="备注">
             <Input.TextArea rows={2} placeholder="工单备注" />
+          </Form.Item>
+          <Form.Item name="planRemark" label="计划备注">
+            <Input.TextArea rows={2} placeholder="计划备注，如：优先排产 / 等料 / 换模后生产" />
           </Form.Item>
         </Form>
       </Modal>

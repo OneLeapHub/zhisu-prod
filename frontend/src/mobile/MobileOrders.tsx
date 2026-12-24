@@ -18,7 +18,7 @@ export default function MobileOrders() {
   const [syncing, setSyncing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ orderNo: '', name: '', customer: '', reqQty: 500, status: '待开工' });
+  const [form, setForm] = useState({ orderNo: '', name: '', customer: '', reqQty: 500, status: '待开工', remark: '', planRemark: '' });
 
   const load = async (status = statusFilter, kw = keyword) => {
     setLoading(true);
@@ -88,10 +88,12 @@ export default function MobileOrders() {
         reqQty: num(form.reqQty),
         status: form.status,
         doneQty: 0,
+        remark: form.remark.trim() || undefined,
+        planRemark: form.planRemark.trim() || undefined,
       });
       message.success('工单创建成功');
       setCreateOpen(false);
-      setForm({ orderNo: '', name: '', customer: '', reqQty: 500, status: '待开工' });
+      setForm({ orderNo: '', name: '', customer: '', reqQty: 500, status: '待开工', remark: '', planRemark: '' });
       await load();
     } finally {
       setSaving(false);
@@ -228,6 +230,14 @@ export default function MobileOrders() {
               />
             </label>
           </div>
+          <label>
+            <span>备注</span>
+            <Input size="large" value={form.remark} placeholder="工单备注（选填）" onChange={(e) => setForm({ ...form, remark: e.target.value })} />
+          </label>
+          <label>
+            <span>计划备注</span>
+            <Input size="large" value={form.planRemark} placeholder="如：优先排产 / 等料" onChange={(e) => setForm({ ...form, planRemark: e.target.value })} />
+          </label>
           <button type="button" className="m-primary-btn full" disabled={saving} onClick={createOrder}>
             {saving ? '创建中…' : '创建工单'}
           </button>

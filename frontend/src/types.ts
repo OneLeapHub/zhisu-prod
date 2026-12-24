@@ -88,6 +88,7 @@ export interface WorkOrder {
   sales?: string;
   process?: string;
   remark?: string;
+  planRemark?: string;
 }
 
 export interface ReportRow {
