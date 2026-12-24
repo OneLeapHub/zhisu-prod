@@ -5,6 +5,7 @@ import {
   CheckCircleOutlined, DeleteOutlined, PlusOutlined, ProfileOutlined,
 } from '@ant-design/icons';
 import { api } from '../api/client';
+import { useNavigate } from 'react-router-dom';
 import type { WorkOrder } from '../types';
 import { num } from '../utils/format';
 
@@ -13,6 +14,7 @@ const ORDER_TYPES = ['全部', '工单', '桶单'] as const;
 const isBucketOrder = (row: WorkOrder) => String(row.name || '').includes('桶');
 
 export default function MobileOrders() {
+  const navigate = useNavigate();
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('全部');
@@ -56,9 +58,7 @@ export default function MobileOrders() {
   }), [filteredRows]);
 
   const startOrder = async (row: WorkOrder) => {
-    await api.post(`/work-orders/${row.id}/start`);
-    message.success(`${row.orderNo} 已开始生产`);
-    await load();
+    navigate(`/worklogs?woNo=${encodeURIComponent(row.orderNo)}`);
   };
 
   const finishOrder = async (row: WorkOrder) => {
@@ -202,7 +202,7 @@ export default function MobileOrders() {
                   <div className="m-card-actions">
                     {row.status === '待开工' && (
                       <button type="button" className="m-small-btn primary" onClick={() => startOrder(row)}>
-                        <PlayCircleOutlined /> 开始生产
+                        <PlayCircleOutlined /> 去开工登记
                       </button>
                     )}
                     {row.status === '生产中' && (

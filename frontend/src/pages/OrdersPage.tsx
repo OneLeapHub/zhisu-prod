@@ -5,6 +5,7 @@ import {
 } from 'antd';
 import { PlusOutlined, SyncOutlined, ReloadOutlined, DownloadOutlined, PlayCircleOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
 import type { WorkOrder } from '../types';
@@ -16,6 +17,7 @@ const isBucketOrder = (row: WorkOrder) => String(row.name || '').includes('桶')
 
 export default function OrdersPage() {
   const { hasRole } = useAuth();
+  const navigate = useNavigate();
   const canEdit = hasRole('STAT', 'ADMIN');
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(false);
@@ -100,9 +102,7 @@ export default function OrdersPage() {
   };
 
   const startOrder = async (row: WorkOrder) => {
-    await api.post(`/work-orders/${row.id}/start`);
-    message.success(`工单 ${row.orderNo} 已开始生产`);
-    await load();
+    navigate(`/worklogs?woNo=${encodeURIComponent(row.orderNo)}`);
   };
 
   const finishOrder = async (row: WorkOrder) => {
@@ -217,7 +217,7 @@ export default function OrdersPage() {
               render: (_: any, r: WorkOrder) => (
                 <Space size={2}>
                   {r.status === '待开工' && canEdit && (
-                    <Popconfirm title="确认开始生产？" onConfirm={() => startOrder(r)}>
+                    <Popconfirm title="前往报工记录登记开工？" description="保存开工记录后，本工单会自动变为生产中" onConfirm={() => startOrder(r)}>
                       <Button size="small" type="link" icon={<PlayCircleOutlined />}>开始</Button>
                     </Popconfirm>
                   )}

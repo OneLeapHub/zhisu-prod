@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, Input, Select, message, Empty, Spin } from 'antd';
 import { PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined, ReloadOutlined, ImportOutlined, DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
 import type { ProductionPlan, WorkLogRow } from '../types';
@@ -11,6 +12,9 @@ const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态',
 
 export default function WorkLogsPage() {
   const { hasRole } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const startWoNo = (searchParams.get('woNo') || '').trim();
   const canEdit = hasRole('STAT', 'ADMIN');
   const canSync = hasRole('STAT', 'ADMIN');
   const [date, setDate] = useState('2026-12-22');
@@ -20,12 +24,51 @@ export default function WorkLogsPage() {
   const [syncing, setSyncing] = useState(false);
   const [dirty, setDirty] = useState(false);
 
-  const load = async (d = date) => {
+  const load = async (d = date, applyStart = false) => {
     setLoading(true);
     try {
       const data = await api.get<WorkLogRow[]>('/work-logs', { params: { date: d } });
-      setRows((data || []).map((r) => ({ ...r, started: !!r.started, startTime: r.startTime || '' })));
-      setDirty(false);
+      let next = (data || []).map((r) => ({ ...r, started: !!r.started, startTime: r.startTime || '' }));
+      let dirtyNow = false;
+      if (applyStart && startWoNo) {
+        const idx = next.findIndex((r) => String(r.woNo || '').trim() === startWoNo);
+        if (idx >= 0) {
+          if (!next[idx].started || !next[idx].startTime) {
+            next = next.map((r, i) => (i === idx
+              ? { ...r, started: true, startTime: r.startTime || dayjs().format('HH:mm') }
+              : r));
+            dirtyNow = true;
+            message.info(`已带入工单 ${startWoNo} 的开工状态，请点击“保存报工记录”提交`);
+          } else {
+            message.info(`工单 ${startWoNo} 已在开工记录中，无需重复登记`);
+          }
+        } else {
+          let machine = '';
+          let state = '待调机';
+          try {
+            const plan = await api.get<ProductionPlan>('/production-plans', { params: { date: d } });
+            const it = (plan?.items || []).find((x) => String(x.woNo || '').trim() === startWoNo);
+            if (it) {
+              machine = it.machine || '';
+              state = it.machineState || '待调机';
+            }
+          } catch { /* 计划不存在时允许手工补填机台 */ }
+          next = [...next, {
+            rowKey: `wl_${Date.now().toString(36)}`,
+            machine,
+            state,
+            operator: '',
+            woNo: startWoNo,
+            started: true,
+            startTime: dayjs().format('HH:mm'),
+          }];
+          dirtyNow = true;
+          message.info(`已为工单 ${startWoNo} 添加开工记录，请补充作业者后保存`);
+        }
+        navigate('/worklogs', { replace: true });
+      }
+      setRows(next);
+      setDirty(dirtyNow);
     } finally {
       setLoading(false);
     }
@@ -35,8 +78,8 @@ export default function WorkLogsPage() {
     api.get('/bootstrap').then((b: any) => {
       const d = b?.today || '2026-12-22';
       setDate(d);
-      load(d);
-    }).catch(() => load(date));
+      load(d, true);
+    }).catch(() => load(date, true));
   }, []);
 
   const patch = (idx: number, p: Partial<WorkLogRow>) => {
@@ -94,8 +137,13 @@ export default function WorkLogsPage() {
         started: !!r.started,
         startTime: r.startTime || '',
       }));
-      await api.put('/work-logs', { rows: payloadRows }, { params: { date } });
-      message.success('报工记录已保存');
+      const res = await api.put<any>('/work-logs', { rows: payloadRows }, { params: { date } });
+      const started = res?.startedOrders || [];
+      if (started.length) {
+        message.success(`报工记录已保存，工单 ${started.join('、')} 已自动开工`);
+      } else {
+        message.success('报工记录已保存');
+      }
       await load();
     } finally {
       setSaving(false);
