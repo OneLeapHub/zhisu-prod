@@ -1,0 +1,14 @@
+User|users|系统用户与登录账号
+ArchiveRecord|archives|基础档案记录（员工、包装规范、产品、设备）
+WorkOrder|work-orders|工单/桶单
+PlanWorkOrder|plan-work-orders|可排产工单池
+ProductionPlan|production-plans|生产计划主表
+ProductionPlanItem|plan-items|生产计划明细行
+PlanQtyChange|plan-qty-changes|生产计划数量变更记录
+ProductionReport|reports|生产报表草稿与发布快照
+AttendanceCell|attendance-cells|员工每日考勤明细
+AttendanceSetting|attendance-settings|考勤分组标准工时设置
+WorkLog|work-logs|机台每日开工记录
+SystemSetting|system-settings|系统参数与同步时间配置
+AuditLog|audit-logs|关键操作审计日志
+SyncLog|sync-logs|外部系统数据同步日志

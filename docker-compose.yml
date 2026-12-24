@@ -1,0 +1,103 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: zhisu-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ZhisuRoot@2026}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zhisu_prod}
+      MYSQL_USER: ${MYSQL_USERNAME:-zhisu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-Zhisu@2026}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./deploy/backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [zhisu-net]
+
+  backend:
+    build:
+      context: ./backend
+    container_name: zhisu-backend
+    restart: unless-stopped
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zhisu_prod}
+      MYSQL_USERNAME: ${MYSQL_USERNAME:-zhisu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-Zhisu@2026}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-zhisu-prod-2026-jwt-secret-key-please-change-in-production-32bytes}
+      APP_BUSINESS_DATE: ${APP_BUSINESS_DATE:-2026-12-22}
+      APP_ATTENDANCE_MONTH: ${APP_ATTENDANCE_MONTH:-2026-12}
+      FEISHU_APP_ID: ${FEISHU_APP_ID:-}
+      FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
+      FEISHU_REDIRECT_URI: ${FEISHU_REDIRECT_URI:-http://localhost/api/v1/auth/feishu/callback}
+      DINGTALK_APP_KEY: ${DINGTALK_APP_KEY:-}
+      DINGTALK_APP_SECRET: ${DINGTALK_APP_SECRET:-}
+      KINGDEE_BASE_URL: ${KINGDEE_BASE_URL:-}
+      KINGDEE_ACCT_ID: ${KINGDEE_ACCT_ID:-}
+      KINGDEE_USERNAME: ${KINGDEE_USERNAME:-}
+      KINGDEE_APP_SECRET: ${KINGDEE_APP_SECRET:-}
+      TZ: Asia/Shanghai
+    depends_on:
+      mysql:
+        condition: service_healthy
+    expose: ["8080"]
+    networks: [zhisu-net]
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: zhisu-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./backend/src/main/resources/static:/usr/share/nginx/html:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      - backend
+    networks: [zhisu-net]
+
+  backup:
+    image: mysql:8.4
+    container_name: zhisu-backup
+    restart: unless-stopped
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zhisu_prod}
+      MYSQL_USERNAME: ${MYSQL_USERNAME:-zhisu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-Zhisu@2026}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./deploy/backups:/backups
+      - ./deploy/backup-mysql.sh:/usr/local/bin/backup-mysql.sh:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          /usr/local/bin/backup-mysql.sh || true
+          sleep 86400
+        done
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks: [zhisu-net]
+
+volumes:
+  mysql_data:
+
+networks:
+  zhisu-net:
+    driver: bridge

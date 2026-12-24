@@ -1,0 +1,118 @@
+import React, { useState } from 'react';
+import { Form, Input, Button, message, Divider, Space, Tag } from 'antd';
+import { UserOutlined, LockOutlined, LoginOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
+import { api } from '../api/client';
+import { useAuth } from '../auth';
+import type { LoginResult } from '../types';
+
+export default function LoginPage() {
+  const { login, token } = useAuth();
+  const navigate = useNavigate();
+  const [form] = Form.useForm();
+  const [loading, setLoading] = useState(false);
+  const [feishuLoading, setFeishuLoading] = useState(false);
+
+  React.useEffect(() => {
+    if (token) navigate('/dashboard', { replace: true });
+  }, [token, navigate]);
+
+  const afterLogin = (result: LoginResult) => {
+    login(result);
+    message.success(`欢迎回来，${result.user.displayName}`);
+    navigate(result.user.role === 'STAT' ? '/reports' : '/dashboard', { replace: true });
+  };
+
+  const onFinish = async (values: { username: string; password: string }) => {
+    setLoading(true);
+    try {
+      const result = await api.post<LoginResult>('/auth/login', values);
+      afterLogin(result);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const feishuLogin = async () => {
+    setFeishuLoading(true);
+    try {
+      const info = await api.get<any>('/auth/feishu/authorize-url');
+      if (info?.configured && info?.url) {
+        window.location.href = info.url;
+      } else {
+        const result = await api.post<LoginResult>('/auth/feishu/callback', {});
+        message.info('飞书应用未配置，已按本地兜底账号登录');
+        afterLogin(result);
+      }
+    } finally {
+      setFeishuLoading(false);
+    }
+  };
+
+  return (
+    <div className="login-page">
+      <div className="login-hero">
+        <div>
+          <div className="login-brand">ZHISU CLOUD · 智塑云</div>
+          <div className="login-title">注塑车间<br />生产管理系统</div>
+          <div className="login-desc">
+            面向注塑车间的计划排产、生产报表、计件考勤与工单协同平台。
+            生产计划、统计报表与考勤工时一体化流转，数据实时落库。
+          </div>
+          <div className="login-features">
+            <div className="login-feature">计划排产 · 数量变更留痕</div>
+            <div className="login-feature">生产报表 · 自动联动计划</div>
+            <div className="login-feature">考勤工时 · 异常自动识别</div>
+            <div className="login-feature">工单协同 · 全流程状态锁定</div>
+          </div>
+        </div>
+        <div style={{ fontSize: 11, opacity: .55, position: 'relative', zIndex: 1 }}>
+          智塑云 v1.0.0 · React + TypeScript + Ant Design · Spring Boot 3 + MySQL
+        </div>
+      </div>
+
+      <div className="login-form-side">
+        <div className="login-card">
+          <h2>登录系统</h2>
+          <div className="hint">使用飞书账号或本地账号登录注塑车间生产管理系统</div>
+
+          <Button
+            block
+            size="large"
+            icon={<ThunderboltOutlined />}
+            loading={feishuLoading}
+            onClick={feishuLogin}
+            style={{ marginBottom: 6, borderColor: '#0f5c8c', color: '#0f5c8c' }}
+          >
+            飞书登录（主方式）
+          </Button>
+          <Divider plain style={{ fontSize: 11, color: '#8b9aa5', margin: '12px 0' }}>本地账号密码登录（兜底）</Divider>
+
+          <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ username: 'zhangwei', password: '123456' }}>
+            <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>
+              <Input size="large" prefix={<UserOutlined />} placeholder="请输入用户名" autoComplete="username" />
+            </Form.Item>
+            <Form.Item name="password" label="密码" rules={[{ required: true, message: '请输入密码' }]}>
+              <Input.Password size="large" prefix={<LockOutlined />} placeholder="请输入密码" autoComplete="current-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" block size="large" icon={<LoginOutlined />} loading={loading}>
+              登录
+            </Button>
+          </Form>
+
+          <div className="demo-accounts">
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>演示账号（密码均为 123456）</div>
+            <Space wrap size={6}>
+              <Button size="small" onClick={() => form.setFieldsValue({ username: 'zhangwei', password: '123456' })}>
+                张伟 <Tag color="blue" style={{ marginInlineStart: 4 }}>车间主管</Tag>
+              </Button>
+              <Button size="small" onClick={() => form.setFieldsValue({ username: 'liumeiling', password: '123456' })}>
+                刘美玲 <Tag color="green" style={{ marginInlineStart: 4 }}>车间统计</Tag>
+              </Button>
+            </Space>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

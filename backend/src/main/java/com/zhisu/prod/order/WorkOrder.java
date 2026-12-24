@@ -1,0 +1,37 @@
+package com.zhisu.prod.order;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.Data;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Data
+@TableName("work_order")
+public class WorkOrder {
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    private String orderNo;
+    private String customer;
+    private String mold;
+    private String material;
+    private String name;
+    private String model;
+    private LocalDate orderDate;
+    private BigDecimal reqQty;
+    private LocalDate startDate;
+    private LocalDate finishDate;
+    private BigDecimal doneQty;
+    private String status;
+    private String sales;
+    private String process;
+    private String remark;
+    @TableLogic
+    private Integer deleted;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+}

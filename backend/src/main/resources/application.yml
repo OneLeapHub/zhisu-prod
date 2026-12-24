@@ -1,0 +1,74 @@
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: zhisu-prod
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:zhisu_prod}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+app:
+  jwt:
+    secret: ${APP_JWT_SECRET:zhisu-prod-2026-jwt-secret-key-please-change-in-production-32bytes}
+    expire-hours: 12
+  business-date: ${APP_BUSINESS_DATE:2026-12-22}
+  attendance-month: ${APP_ATTENDANCE_MONTH:2026-12}
+  feishu:
+    app-id: ${FEISHU_APP_ID:}
+    app-secret: ${FEISHU_APP_SECRET:}
+    redirect-uri: ${FEISHU_REDIRECT_URI:http://localhost:8080/api/v1/auth/feishu/callback}
+  dingtalk:
+    app-key: ${DINGTALK_APP_KEY:}
+    app-secret: ${DINGTALK_APP_SECRET:}
+  kingdee:
+    base-url: ${KINGDEE_BASE_URL:}
+    acct-id: ${KINGDEE_ACCT_ID:}
+    username: ${KINGDEE_USERNAME:}
+    app-secret: ${KINGDEE_APP_SECRET:}
+  sync:
+    enabled: ${SYNC_ENABLED:true}
+    archive-cron: "0 0 2 * * *"
+    order-cron: "0 10 2 * * *"
+    attendance-cron: "0 30 2 * * *"
+
+logging:
+  level:
+    com.zhisu.prod: INFO

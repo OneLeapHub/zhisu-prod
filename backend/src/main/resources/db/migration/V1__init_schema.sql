@@ -1,0 +1,235 @@
+-- 智塑云 · 注塑车间生产管理系统 初始化 Schema（MySQL 8+）
+CREATE TABLE IF NOT EXISTS sys_user (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(64) NOT NULL UNIQUE,
+  password VARCHAR(255) NOT NULL,
+  display_name VARCHAR(64) NOT NULL,
+  role VARCHAR(32) NOT NULL,
+  feishu_open_id VARCHAR(128),
+  department VARCHAR(64),
+  avatar VARCHAR(255),
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS archive_record (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  seg VARCHAR(32) NOT NULL,
+  biz_id VARCHAR(64) NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  category VARCHAR(64),
+  status VARCHAR(32),
+  payload JSON NOT NULL,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_archive_seg_biz (seg, biz_id),
+  KEY idx_archive_seg_name (seg, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS work_order (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  order_no VARCHAR(64) NOT NULL UNIQUE,
+  customer VARCHAR(128),
+  mold VARCHAR(64),
+  material VARCHAR(64),
+  name VARCHAR(128) NOT NULL,
+  model VARCHAR(64),
+  order_date DATE,
+  req_qty DECIMAL(18,2) NOT NULL DEFAULT 0,
+  start_date DATE,
+  finish_date DATE,
+  done_qty DECIMAL(18,2) NOT NULL DEFAULT 0,
+  status VARCHAR(32) NOT NULL DEFAULT '待开工',
+  sales VARCHAR(64),
+  process VARCHAR(64),
+  remark VARCHAR(500),
+  deleted TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_wo_status_date (status, order_date),
+  KEY idx_wo_updated (updated_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS plan_work_order (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  plan_wo_no VARCHAR(64) NOT NULL UNIQUE,
+  name VARCHAR(128) NOT NULL,
+  material VARCHAR(64),
+  finished VARCHAR(128),
+  spec VARCHAR(128),
+  qty DECIMAL(18,2) NOT NULL DEFAULT 0,
+  start_date DATE,
+  release_date DATE,
+  sales VARCHAR(64),
+  customer VARCHAR(128),
+  mold VARCHAR(64),
+  process VARCHAR(64),
+  remark VARCHAR(500),
+  cavities INT DEFAULT 1,
+  plan_remark VARCHAR(500),
+  deleted TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_pwo_start (start_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS production_plan (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  plan_no VARCHAR(64) NOT NULL UNIQUE,
+  plan_date DATE NOT NULL,
+  published_at DATETIME,
+  status VARCHAR(32) NOT NULL DEFAULT '已发布',
+  created_by VARCHAR(64),
+  deleted TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_plan_date (plan_date),
+  UNIQUE KEY uk_plan_no (plan_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS plan_item (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  plan_id BIGINT NOT NULL,
+  row_id VARCHAR(64) NOT NULL,
+  wo_id VARCHAR(64),
+  wo_no VARCHAR(64),
+  machine VARCHAR(32),
+  machine_state VARCHAR(32),
+  name VARCHAR(128),
+  material VARCHAR(64),
+  finished_state VARCHAR(128),
+  spec VARCHAR(128),
+  qty DECIMAL(18,2) NOT NULL DEFAULT 0,
+  req_qty DECIMAL(18,2) NOT NULL DEFAULT 0,
+  plan_date DATE,
+  start_date DATE,
+  release_date DATE,
+  sales VARCHAR(64),
+  customer VARCHAR(128),
+  mold VARCHAR(64),
+  process VARCHAR(64),
+  remark VARCHAR(500),
+  plan_status VARCHAR(32) DEFAULT '已发布',
+  sort_order INT DEFAULT 0,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_plan_item_plan (plan_id, sort_order),
+  KEY idx_plan_item_row (row_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS plan_qty_change (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  plan_date DATE NOT NULL,
+  row_id VARCHAR(64) NOT NULL,
+  wo_no VARCHAR(64),
+  product_name VARCHAR(128),
+  machine VARCHAR(32),
+  before_qty DECIMAL(18,2) NOT NULL,
+  delta_qty DECIMAL(18,2) NOT NULL,
+  after_qty DECIMAL(18,2) NOT NULL,
+  reason VARCHAR(255),
+  remark VARCHAR(500),
+  changed_by VARCHAR(64),
+  changed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_qty_change_date (plan_date, changed_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS production_report (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  report_date DATE NOT NULL,
+  version INT NOT NULL DEFAULT 1,
+  status VARCHAR(32) NOT NULL DEFAULT '草稿',
+  rows JSON NOT NULL,
+  published_at DATETIME,
+  published_by VARCHAR(64),
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_report_date_version (report_date, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS attendance_cell (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  att_month VARCHAR(7) NOT NULL,
+  worker_group VARCHAR(32) NOT NULL,
+  emp_id VARCHAR(32) NOT NULL,
+  emp_name VARCHAR(64),
+  att_date DATE NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'empty',
+  hours DECIMAL(6,2) NOT NULL DEFAULT 0,
+  report_hours DECIMAL(6,2) NOT NULL DEFAULT 0,
+  remark VARCHAR(255),
+  orders JSON,
+  manual TINYINT NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_att_cell (att_month, emp_id, att_date),
+  KEY idx_att_month_group (att_month, worker_group)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS attendance_setting (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  att_month VARCHAR(7) NOT NULL,
+  worker_group VARCHAR(32) NOT NULL,
+  emp_id VARCHAR(32) NOT NULL,
+  std_hours DECIMAL(6,2) NOT NULL DEFAULT 12,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_att_std (att_month, emp_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS work_log (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  log_date DATE NOT NULL,
+  row_key VARCHAR(64) NOT NULL,
+  machine VARCHAR(32),
+  state VARCHAR(32),
+  operator VARCHAR(64),
+  wo_no VARCHAR(64),
+  started TINYINT NOT NULL DEFAULT 0,
+  start_time VARCHAR(16),
+  sort_order INT NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_worklog (log_date, row_key),
+  KEY idx_worklog_date (log_date, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS system_setting (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  setting_key VARCHAR(64) NOT NULL UNIQUE,
+  setting_value TEXT,
+  description VARCHAR(255),
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT,
+  username VARCHAR(64),
+  action VARCHAR(64) NOT NULL,
+  resource VARCHAR(64),
+  resource_id VARCHAR(64),
+  detail TEXT,
+  ip VARCHAR(64),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_audit_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sync_log (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  source VARCHAR(32) NOT NULL,
+  direction VARCHAR(16) NOT NULL DEFAULT 'pull',
+  status VARCHAR(32) NOT NULL DEFAULT 'SUCCESS',
+  total_count INT NOT NULL DEFAULT 0,
+  success_count INT NOT NULL DEFAULT 0,
+  message VARCHAR(500),
+  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  finished_at DATETIME,
+  KEY idx_sync_source_time (source, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS shedlock (
+  name VARCHAR(64) NOT NULL PRIMARY KEY,
+  lock_until TIMESTAMP(3) NOT NULL,
+  locked_at TIMESTAMP(3) NOT NULL,
+  locked_by VARCHAR(255) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
