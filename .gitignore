@@ -11,6 +11,7 @@ backend/data/
 # 部署证书与备份文件（不提交到仓库）
 deploy/certs/
 deploy/backups/*.sql.gz
+backup/
 
 # IDE 与系统文件
 .idea/

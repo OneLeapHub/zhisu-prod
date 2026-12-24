@@ -1,6 +1,11 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0backend"
+if exist "%~dp0.env" (
+  for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%~dp0.env") do (
+    if not "%%a"=="" if not "%%b"=="" set "%%a=%%b"
+  )
+)
 if "%MYSQL_USERNAME%"=="" set MYSQL_USERNAME=root
 if "%MYSQL_DATABASE%"=="" set MYSQL_DATABASE=zhisu_prod
 if "%MYSQL_HOST%"=="" set MYSQL_HOST=localhost
