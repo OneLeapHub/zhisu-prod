@@ -7,7 +7,7 @@ import { useAuth } from '../auth';
 import type { ProductionPlan, WorkLogRow } from '../types';
 import { exportExcel } from '../utils/format';
 
-const STATES = ['生产', '待调机', '待换模', '清机换料', '流水线', '停机'];
+const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
 
 export default function WorkLogsPage() {
   const { hasRole } = useAuth();

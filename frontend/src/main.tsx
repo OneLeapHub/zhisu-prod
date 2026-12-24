@@ -7,6 +7,7 @@ import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn';
 import 'antd/dist/reset.css';
 import './styles.css';
+import './mobile/mobile.css';
 import AppRoutes from './App';
 import { AuthProvider } from './auth';
 import { appTheme } from './theme';

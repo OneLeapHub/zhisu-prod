@@ -8,11 +8,19 @@ import {
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../auth';
 import { api } from '../api/client';
+import { useIsMobile } from '../mobile/useIsMobile';
+import MobileShell from '../mobile/MobileShell';
 
 const { Header, Sider, Content } = Layout;
 const { useBreakpoint } = Grid;
 
 export default function AppLayout() {
+  const isMobile = useIsMobile();
+  if (isMobile) return <MobileShell />;
+  return <DesktopLayout />;
+}
+
+function DesktopLayout() {
   const { user, logout, hasRole } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
