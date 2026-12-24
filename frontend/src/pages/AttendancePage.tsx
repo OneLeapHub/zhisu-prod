@@ -290,12 +290,7 @@ export default function AttendancePage() {
     const prev = getCell(empId, day);
     const curIdx = QUICK_CYCLE.indexOf(prev.status);
     const nextStatus = QUICK_CYCLE[(curIdx + 1) % QUICK_CYCLE.length];
-    let nextHours = num(prev.hours);
-    if (nextStatus === 'present' || nextStatus === 'official' || nextStatus === 'late' || nextStatus === 'early') {
-      nextHours = DEFAULT_HOURS;
-    } else {
-      nextHours = 0;
-    }
+    const nextHours = nextStatus === 'present' ? DEFAULT_HOURS : 0;
     const next: AttendanceCellData = {
       ...prev,
       status: nextStatus,
@@ -338,10 +333,7 @@ export default function AttendancePage() {
 
   const chooseDraftStatus = (status: string) => {
     if (!drawer) return;
-    let hours = draft.hours;
-    if (status === 'present') hours = DEFAULT_HOURS;
-    else if (['rest', 'away', 'personal', 'sick', 'off', 'absent', 'empty'].includes(status)) hours = 0;
-    else if (status === 'official') hours = draft.hours > 0 ? draft.hours : DEFAULT_HOURS;
+    const hours = status === 'present' ? DEFAULT_HOURS : 0;
     setDraft((d) => ({ ...d, status, hours }));
   };
 
