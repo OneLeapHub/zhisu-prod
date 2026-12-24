@@ -291,11 +291,16 @@ public class KingdeeIntegrationService {
         wo.setSales(sales);
         wo.setProcess(process);
         String mappedStatus = mapStatus(statusCode, docStatus);
+        LocalDate actualStart = parseDate(text(item, "FStartDate", "F_StartDate"));
+        LocalDate actualFinish = parseDate(text(item, "FFinishDate", "F_FinishDate"));
+        String repQty = text(item, "FRepQuaQty", "FCompletedQty");
         if (creating || !"已完工".equals(wo.getStatus())) {
             wo.setStatus(mappedStatus);
-            if ("生产中".equals(mappedStatus) && wo.getStartDate() == null) wo.setStartDate(parseDate(planStart));
-            if ("已完工".equals(mappedStatus) && wo.getFinishDate() == null) wo.setFinishDate(parseDate(planFinish) != null ? parseDate(planFinish) : LocalDate.now());
-            if ("生产中".equals(mappedStatus) && wo.getStartDate() == null) wo.setStartDate(LocalDate.now());
+        }
+        wo.setStartDate(actualStart);
+        wo.setFinishDate(actualFinish);
+        if (repQty != null && !repQty.isBlank()) {
+            wo.setDoneQty(decimal(repQty));
         }
         StringBuilder remark = new StringBuilder();
         if (saleOrderNo != null && !saleOrderNo.isBlank()) remark.append("需求单据 ").append(saleOrderNo);
