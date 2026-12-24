@@ -46,6 +46,8 @@ public class AdminController {
     private String defaultAttendanceMonth;
     @Value("${app.feishu.app-id:}")
     private String feishuAppId;
+    @Value("${app.feishu.app-secret:}")
+    private String feishuAppSecret;
 
     private static final Set<String> ROLES = Set.of("SUPERVISOR", "STAT", "ADMIN");
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -91,7 +93,13 @@ public class AdminController {
         result.put("businessDate", settingService.get("businessDate", defaultBusinessDate));
         result.put("attendanceMonth", settingService.get("attendanceMonth", defaultAttendanceMonth));
         Map<String, Object> integrations = new LinkedHashMap<>();
-        integrations.put("feishu", Map.of("configured", feishuAppId != null && !feishuAppId.isBlank(), "label", "飞书考勤 / 组织同步"));
+        String feishuId = settingService.get("feishuAppId", feishuAppId);
+        String feishuSecret = settingService.get("feishuAppSecret", feishuAppSecret);
+        String feishuToken = settingService.get("feishuBitableAppToken", "");
+        boolean feishuConfigured = feishuId != null && !feishuId.isBlank()
+                && feishuSecret != null && !feishuSecret.isBlank()
+                && feishuToken != null && !feishuToken.isBlank();
+        integrations.put("feishu", Map.of("configured", feishuConfigured, "label", "飞书多维表格 / 考勤同步"));
         integrations.put("attendance", Map.of("configured", true, "label", "本地考勤数据"));
         integrations.put("syncEngine", Map.of("configured", true, "label", "工单 / 计划同步引擎"));
         result.put("integrations", integrations);

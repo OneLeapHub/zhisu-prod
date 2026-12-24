@@ -8,6 +8,7 @@ import {
   SearchOutlined, TeamOutlined, SafetyCertificateOutlined, SettingOutlined,
   FileSearchOutlined, SyncOutlined, CalendarOutlined, DatabaseOutlined,
   CheckCircleFilled, MinusCircleOutlined, CrownOutlined, ToolOutlined,
+  ApiOutlined, LinkOutlined, CloudDownloadOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
@@ -59,7 +60,29 @@ interface SyncRow {
   startedAt: string;
 }
 
-type TabKey = 'users' | 'roles' | 'settings' | 'logs';
+interface FeishuConfig {
+  appId: string;
+  appSecretConfigured: boolean;
+  appToken: string;
+  tableId: string;
+  tableName: string;
+  configured: boolean;
+  recordCount: number;
+  lastSyncAt: string;
+  lastSyncCount: string;
+  lastSyncMessage: string;
+  lastSyncStatus: string;
+}
+
+interface FeishuRecords {
+  total: number;
+  columns: string[];
+  rows: { recordId: string; fields: Record<string, any> }[];
+}
+
+interface FeishuTableOption { tableId: string; name: string }
+
+type TabKey = 'users' | 'roles' | 'settings' | 'logs' | 'feishu';
 
 const ROLE_CARDS = [
   {
@@ -97,6 +120,23 @@ const PERMISSION_MATRIX = [
   { module: '系统管理', SUPERVISOR: false, STAT: false, ADMIN: true },
 ];
 
+const feishuCellText = (v: any): string => {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map(feishuCellText).filter(Boolean).join('、');
+  if (typeof v === 'object') {
+    if (typeof v.text === 'string') return v.text;
+    if (typeof v.name === 'string') return v.name;
+    if (typeof v.value === 'string' || typeof v.value === 'number') return String(v.value);
+    if (typeof v.link === 'string') return v.link;
+    return JSON.stringify(v);
+  }
+  if (typeof v === 'number' && v > 1000000000000) {
+    const d = dayjs(v);
+    if (d.isValid()) return d.format('YYYY-MM-DD');
+  }
+  return String(v);
+};
+
 export default function AdminPage() {
   const { user: currentUser } = useAuth();
   const [tab, setTab] = useState<TabKey>('users');
@@ -122,15 +162,28 @@ export default function AdminPage() {
   const [attendanceMonth, setAttendanceMonth] = useState<any>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
 
+  const [feishuConfig, setFeishuConfig] = useState<FeishuConfig | null>(null);
+  const [feishuForm, setFeishuForm] = useState({ appId: '', appSecret: '', appToken: '', tableId: '', tableName: '注塑报工明细' });
+  const [feishuTables, setFeishuTables] = useState<FeishuTableOption[]>([]);
+  const [feishuRecords, setFeishuRecords] = useState<FeishuRecords>({ total: 0, columns: [], rows: [] });
+  const [feishuLoading, setFeishuLoading] = useState(false);
+  const [feishuTablesLoading, setFeishuTablesLoading] = useState(false);
+  const [feishuSaving, setFeishuSaving] = useState(false);
+  const [feishuTesting, setFeishuTesting] = useState(false);
+  const [feishuSyncing, setFeishuSyncing] = useState(false);
+  const [feishuKeyword, setFeishuKeyword] = useState('');
+
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [ov, us, set, al, sl] = await Promise.all([
+      const [ov, us, set, al, sl, fc, fr] = await Promise.all([
         api.get<Overview>('/admin/overview'),
         api.get<AdminUser[]>('/admin/users'),
         api.get<{ businessDate: string; attendanceMonth: string }>('/admin/settings'),
         api.get<AuditRow[]>('/admin/audit-logs'),
         api.get<SyncRow[]>('/admin/sync-logs'),
+        api.get<FeishuConfig>('/admin/feishu/config'),
+        api.get<FeishuRecords>('/admin/feishu/records', { params: { limit: 500 } }),
       ]);
       setOverview(ov);
       setUsers(us || []);
@@ -139,6 +192,15 @@ export default function AdminPage() {
       setAttendanceMonth(set?.attendanceMonth ? dayjs(`${set.attendanceMonth}-01`) : null);
       setAuditLogs(al || []);
       setSyncLogs(sl || []);
+      setFeishuConfig(fc);
+      setFeishuForm({
+        appId: fc?.appId || '',
+        appSecret: '',
+        appToken: fc?.appToken || '',
+        tableId: fc?.tableId || '',
+        tableName: fc?.tableName || '注塑报工明细',
+      });
+      setFeishuRecords(fr || { total: 0, columns: [], rows: [] });
     } finally {
       setLoading(false);
     }
@@ -254,10 +316,138 @@ export default function AdminPage() {
     }
   };
 
+  const feishuPayload = () => ({
+    appId: feishuForm.appId.trim(),
+    appSecret: feishuForm.appSecret.trim(),
+    appToken: feishuForm.appToken.trim(),
+    tableId: feishuForm.tableId || '',
+    tableName: feishuForm.tableName.trim() || '注塑报工明细',
+  });
+
+  const loadFeishuTables = async (silent = false) => {
+    if (!feishuForm.appId.trim()) { message.warning('请先填写飞书 App ID'); return []; }
+    if (!feishuForm.appToken.trim()) { message.warning('请粘贴多维表格链接或 app_token'); return []; }
+    if (!feishuForm.appSecret.trim() && !feishuConfig?.appSecretConfigured) { message.warning('请填写飞书 App Secret'); return []; }
+    setFeishuTablesLoading(true);
+    try {
+      const list = await api.post<FeishuTableOption[]>('/admin/feishu/tables', feishuPayload());
+      setFeishuTables(list || []);
+      if (list?.length) {
+        const target = list.find((t) => t.tableId === feishuForm.tableId)
+          || list.find((t) => t.name === feishuForm.tableName)
+          || list.find((t) => t.name.includes(feishuForm.tableName))
+          || list[0];
+        setFeishuForm((f) => ({ ...f, tableId: target.tableId, tableName: target.name }));
+        if (!silent) message.success(`读取到 ${list.length} 张数据表，已选择「${target.name}」`);
+      } else if (!silent) {
+        message.warning('该多维表格下没有读取到数据表');
+      }
+      return list || [];
+    } catch {
+      return [];
+    } finally {
+      setFeishuTablesLoading(false);
+    }
+  };
+
+  const pickFeishuTable = (tableId: string) => {
+    const t = feishuTables.find((x) => x.tableId === tableId);
+    setFeishuForm((f) => ({ ...f, tableId, tableName: t?.name || f.tableName }));
+  };
+
+  const testFeishu = async () => {
+    if (!feishuForm.appId.trim()) { message.warning('请先填写飞书 App ID'); return; }
+    if (!feishuForm.appSecret.trim() && !feishuConfig?.appSecretConfigured) { message.warning('请填写飞书 App Secret'); return; }
+    setFeishuTesting(true);
+    try {
+      const res = await api.post<any>('/admin/feishu/test', feishuPayload());
+      if (res?.tables?.length) {
+        setFeishuTables(res.tables);
+        const target = res.tables.find((t: FeishuTableOption) => t.tableId === feishuForm.tableId)
+          || res.tables.find((t: FeishuTableOption) => t.name === feishuForm.tableName)
+          || res.tables.find((t: FeishuTableOption) => t.name.includes(feishuForm.tableName))
+          || res.tables[0];
+        setFeishuForm((f) => ({ ...f, tableId: target.tableId, tableName: target.name }));
+        message.success(`飞书连接成功，读取到 ${res.tables.length} 张数据表`);
+      } else {
+        message.success('飞书应用凭证有效');
+      }
+    } finally {
+      setFeishuTesting(false);
+    }
+  };
+
+  const saveFeishu = async (silent = false) => {
+    if (!feishuForm.appId.trim()) { message.warning('请填写飞书 App ID'); return null; }
+    if (!feishuForm.appSecret.trim() && !feishuConfig?.appSecretConfigured) { message.warning('请填写飞书 App Secret'); return null; }
+    if (!feishuForm.appToken.trim()) { message.warning('请粘贴多维表格链接或 app_token'); return null; }
+    setFeishuSaving(true);
+    try {
+      const cfg = await api.put<FeishuConfig>('/admin/feishu/config', feishuPayload());
+      setFeishuConfig(cfg);
+      setFeishuForm((f) => ({
+        ...f,
+        appSecret: '',
+        appId: cfg.appId || f.appId,
+        appToken: cfg.appToken || f.appToken,
+        tableId: cfg.tableId || f.tableId,
+        tableName: cfg.tableName || f.tableName,
+      }));
+      if (!silent) message.success('飞书配置已保存');
+      return cfg;
+    } finally {
+      setFeishuSaving(false);
+    }
+  };
+
+  const syncFeishu = async () => {
+    setFeishuSyncing(true);
+    try {
+      const cfg = await saveFeishu(true);
+      if (!cfg) return;
+      const res = await api.post<any>('/admin/feishu/sync', {
+        tableId: feishuForm.tableId || cfg.tableId,
+        tableName: feishuForm.tableName || cfg.tableName,
+      });
+      message.success(res?.message || '飞书多维表格读取完成');
+      setFeishuKeyword('');
+      await loadAll();
+    } finally {
+      setFeishuSyncing(false);
+    }
+  };
+
+  const searchFeishuRecords = async (val = feishuKeyword) => {
+    setFeishuLoading(true);
+    try {
+      const res = await api.get<FeishuRecords>('/admin/feishu/records', { params: { limit: 500, keyword: val || undefined } });
+      setFeishuRecords(res || { total: 0, columns: [], rows: [] });
+    } finally {
+      setFeishuLoading(false);
+    }
+  };
+
+  const feishuColumns = useMemo(() => [
+    {
+      title: '#', key: '__idx', width: 56, fixed: 'left' as const,
+      render: (_: any, __: any, idx: number) => <span className="admin-muted">{idx + 1}</span>,
+    },
+    ...feishuRecords.columns.map((c) => ({
+      title: c,
+      key: c,
+      width: 150,
+      render: (_: any, row: { recordId: string; fields: Record<string, any> }) => {
+        const text = feishuCellText(row.fields?.[c]);
+        return <span className="admin-feishu-cell" title={text}>{text || <i className="admin-muted">—</i>}</span>;
+      },
+    })),
+  ], [feishuRecords]);
+
   const tabs: { key: TabKey; label: string; icon: React.ReactNode; count?: number }[] = [
     { key: 'users', label: '用户管理', icon: <TeamOutlined />, count: users.length },
     { key: 'roles', label: '角色权限', icon: <SafetyCertificateOutlined /> },
     { key: 'settings', label: '系统参数', icon: <SettingOutlined /> },
+    { key: 'feishu', label: '飞书集成', icon: <ApiOutlined />, count: feishuRecords.total || undefined },
     { key: 'logs', label: '操作日志', icon: <FileSearchOutlined />, count: auditLogs.length },
   ];
 
@@ -528,6 +718,143 @@ export default function AdminPage() {
                   </div>
                 )) : <Empty description="加载中" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
               </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'feishu' && (
+          <div className="admin-feishu-wrap">
+            <div className="admin-panel">
+              <div className="admin-panel-head">
+                <div>
+                  <h2>飞书多维表格连接</h2>
+                  <p>配置飞书自建应用凭证与多维表格链接，读取「注塑报工明细」数据；系统每 30 分钟会自动同步一次</p>
+                </div>
+                {feishuConfig?.configured
+                  ? <Tag color="success" className="admin-feishu-tag">已配置</Tag>
+                  : <Tag className="admin-feishu-tag">未配置</Tag>}
+              </div>
+
+              <div className={`admin-feishu-status ${feishuConfig?.configured ? 'ok' : 'off'}`}>
+                {feishuConfig?.configured ? <CheckCircleFilled /> : <MinusCircleOutlined />}
+                <div>
+                  {feishuConfig?.configured
+                    ? <><b>飞书连接已就绪</b><span>{feishuConfig.lastSyncAt ? `最近读取：${feishuConfig.lastSyncAt} · ${feishuConfig.lastSyncMessage || `共 ${feishuConfig.lastSyncCount || 0} 条`}` : '尚未读取数据，点击下方「立即读取数据」开始同步'}</span></>
+                    : <><b>尚未配置飞书应用</b><span>填写 App ID、App Secret 和多维表格链接后即可读取飞书数据</span></>}
+                </div>
+              </div>
+
+              <div className="admin-feishu-form">
+                <label>
+                  <span>飞书应用 App ID</span>
+                  <Input
+                    placeholder="如：cli_a8xxxxxxxxxxxx"
+                    value={feishuForm.appId}
+                    onChange={(e) => setFeishuForm((f) => ({ ...f, appId: e.target.value }))}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  <span>飞书应用 App Secret</span>
+                  <Input.Password
+                    placeholder={feishuConfig?.appSecretConfigured ? '已配置，留空保持不变' : '请输入飞书应用的 App Secret'}
+                    value={feishuForm.appSecret}
+                    onChange={(e) => setFeishuForm((f) => ({ ...f, appSecret: e.target.value }))}
+                    autoComplete="new-password"
+                  />
+                </label>
+                <label className="full">
+                  <span>多维表格链接 / app_token</span>
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Input
+                      prefix={<LinkOutlined />}
+                      placeholder="直接粘贴多维表格链接，或填写 app_token（如 XkP3b2xxxx）"
+                      value={feishuForm.appToken}
+                      onChange={(e) => setFeishuForm((f) => ({ ...f, appToken: e.target.value }))}
+                      autoComplete="off"
+                    />
+                    <Button onClick={() => loadFeishuTables()} loading={feishuTablesLoading}>获取数据表</Button>
+                  </Space.Compact>
+                </label>
+                <label>
+                  <span>目标数据表</span>
+                  <Select
+                    style={{ width: '100%' }}
+                    showSearch
+                    allowClear
+                    placeholder="获取数据表后选择，默认自动匹配「注塑报工明细」"
+                    value={feishuForm.tableId || undefined}
+                    onChange={(v) => pickFeishuTable(v || '')}
+                    options={feishuTables.map((t) => ({ value: t.tableId, label: t.name }))}
+                    notFoundContent="请先点击上方「获取数据表」"
+                    optionFilterProp="label"
+                  />
+                </label>
+                <label>
+                  <span>自动匹配表名</span>
+                  <Input
+                    placeholder="注塑报工明细"
+                    value={feishuForm.tableName}
+                    onChange={(e) => setFeishuForm((f) => ({ ...f, tableName: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              <div className="admin-feishu-actions">
+                <Button onClick={() => saveFeishu()} loading={feishuSaving}>保存配置</Button>
+                <Button onClick={testFeishu} loading={feishuTesting}>测试连接</Button>
+                <Button type="primary" icon={<CloudDownloadOutlined />} onClick={syncFeishu} loading={feishuSyncing}>
+                  立即读取数据
+                </Button>
+              </div>
+
+              <div className="admin-feishu-tips">
+                <b>接入步骤</b>
+                <span>1. 在飞书开放平台创建企业自建应用，并开通「多维表格」读取权限（bitable:app:readonly 或 bitable:app）。</span>
+                <span>2. 将飞书应用添加为该多维表格的协作者（至少可阅读），否则会提示无权限。</span>
+                <span>3. 复制多维表格链接粘贴到上方，点击「获取数据表」，选择「注塑报工明细」。</span>
+                <span>4. 点击「测试连接」确认凭证可用，再点击「立即读取数据」同步到本系统。</span>
+              </div>
+            </div>
+
+            <div className="admin-panel">
+              <div className="admin-panel-head">
+                <div>
+                  <h2>注塑报工明细 · 数据预览</h2>
+                  <p>
+                    共读取 <b>{feishuRecords.total}</b> 条记录
+                    {feishuConfig?.tableName ? ` · 来源表：${feishuConfig.tableName}` : ''}
+                    {feishuConfig?.lastSyncAt ? ` · 最近读取：${feishuConfig.lastSyncAt}` : ''}
+                  </p>
+                </div>
+                <Space wrap>
+                  <Input.Search
+                    allowClear
+                    placeholder="搜索记录内容"
+                    style={{ width: 220 }}
+                    value={feishuKeyword}
+                    onChange={(e) => setFeishuKeyword(e.target.value)}
+                    onSearch={(v) => searchFeishuRecords(v)}
+                  />
+                  <Button icon={<SyncOutlined spin={feishuLoading} />} onClick={() => searchFeishuRecords(feishuKeyword)}>刷新预览</Button>
+                </Space>
+              </div>
+              {feishuRecords.columns.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={feishuConfig?.configured ? '尚未读取飞书数据，点击上方「立即读取数据」' : '完成上方配置并点击「立即读取数据」后，这里会展示注塑报工明细'}
+                />
+              ) : (
+                <Table
+                  rowKey="recordId"
+                  size="middle"
+                  loading={feishuLoading}
+                  dataSource={feishuRecords.rows}
+                  columns={feishuColumns as any}
+                  scroll={{ x: Math.max(1100, feishuRecords.columns.length * 150 + 56) }}
+                  pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (t) => `共 ${t} 条` }}
+                />
+              )}
             </div>
           </div>
         )}
