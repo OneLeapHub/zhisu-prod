@@ -70,10 +70,10 @@ export default function DashboardPage() {
       legend: { data: ['计划数量', '实际产量'], right: 10, top: 0, textStyle: { fontSize: 12 } },
       grid: { left: 46, right: 20, top: 38, bottom: 28 },
       xAxis: { type: 'category', data: dates.map((d) => d.format('MM-DD')), axisLabel: { fontSize: 12 } },
-      yAxis: { type: 'value', axisLabel: { fontSize: 12 }, splitLine: { lineStyle: { color: '#edf2f6' } } },
+      yAxis: { type: 'value', axisLabel: { fontSize: 12, color: '#8b96ad' }, splitLine: { lineStyle: { color: '#eef1f8' } } },
       series: [
-        { name: '计划数量', type: 'bar', barWidth: 16, data: planSeries, itemStyle: { color: '#0f5c8c', borderRadius: [3, 3, 0, 0] } },
-        { name: '实际产量', type: 'line', smooth: true, data: actualSeries, lineStyle: { color: '#14866d', width: 2.5 }, itemStyle: { color: '#14866d' }, symbolSize: 6 },
+        { name: '计划数量', type: 'bar', barWidth: 16, data: planSeries, itemStyle: { color: '#6366f1', borderRadius: [6, 6, 2, 2] } },
+        { name: '实际产量', type: 'line', smooth: true, data: actualSeries, lineStyle: { color: '#8b5cf6', width: 2.5 }, itemStyle: { color: '#8b5cf6' }, symbolSize: 6 },
       ],
     };
   }, [today, plans, rows]);
@@ -85,9 +85,9 @@ export default function DashboardPage() {
       type: 'pie', radius: ['48%', '72%'], center: ['50%', '44%'],
       label: { show: false },
       data: [
-        { value: waiting, name: '待开工', itemStyle: { color: '#94a3b8' } },
-        { value: producing, name: '生产中', itemStyle: { color: '#0f5c8c' } },
-        { value: finished, name: '已完工', itemStyle: { color: '#14866d' } },
+        { value: waiting, name: '待开工', itemStyle: { color: '#cbd5e1' } },
+        { value: producing, name: '生产中', itemStyle: { color: '#6366f1' } },
+        { value: finished, name: '已完工', itemStyle: { color: '#10b981' } },
       ],
     }],
   }), [waiting, producing, finished]);

@@ -251,7 +251,7 @@ export default function ReportsPage() {
     },
     {
       title: '差额', dataIndex: 'diff', width: 78, align: 'right',
-      render: (v: number) => <span style={{ color: v > 0 ? '#c2413b' : v < 0 ? '#14866d' : '#647987', fontWeight: 600 }}>{v}</span>,
+      render: (v: number) => <span style={{ color: v > 0 ? '#e05263' : v < 0 ? '#0e9f7a' : '#7e8aa2', fontWeight: 600 }}>{v}</span>,
     },
     {
       title: '达成率', dataIndex: 'rate', width: 74, align: 'right',

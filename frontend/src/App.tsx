@@ -22,6 +22,7 @@ import MobileWorkLogs from './mobile/MobileWorkLogs';
 import MobileAttendance from './mobile/MobileAttendance';
 import MobileOrders from './mobile/MobileOrders';
 import MobileArchives from './mobile/MobileArchives';
+import './theme-modern.css';
 
 function RequireAuth({ children }: { children: React.ReactElement }) {
   const { token } = useAuth();

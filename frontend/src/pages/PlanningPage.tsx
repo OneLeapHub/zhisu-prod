@@ -89,7 +89,7 @@ export default function PlanningPage() {
     const endY = dst ? Math.max(dst.top + 30, 40) : window.innerHeight - 90;
     const ghost = document.createElement('div');
     ghost.textContent = label;
-    ghost.style.cssText = `position:fixed;left:${src.left}px;top:${src.top}px;width:${Math.max(100, Math.min(220, src.width))}px;height:${Math.max(28, src.height)}px;display:flex;align-items:center;justify-content:center;padding:0 10px;border-radius:6px;background:linear-gradient(135deg,#0f5c8c,#14866d);color:#fff;font-size:12px;font-weight:600;z-index:9999;pointer-events:none;box-shadow:0 6px 18px rgba(15,92,140,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+    ghost.style.cssText = `position:fixed;left:${src.left}px;top:${src.top}px;width:${Math.max(100, Math.min(220, src.width))}px;height:${Math.max(28, src.height)}px;display:flex;align-items:center;justify-content:center;padding:0 10px;border-radius:6px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-size:12px;font-weight:600;z-index:9999;pointer-events:none;box-shadow:0 6px 18px rgba(99,102,241,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
     document.body.appendChild(ghost);
     const dx = endX - src.left;
     const dy = endY - src.top;

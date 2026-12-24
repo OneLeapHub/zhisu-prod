@@ -84,7 +84,7 @@ export default function LoginPage() {
             icon={<ThunderboltOutlined />}
             loading={feishuLoading}
             onClick={feishuLogin}
-            style={{ marginBottom: 6, borderColor: '#0f5c8c', color: '#0f5c8c' }}
+            style={{ marginBottom: 6, borderColor: '#cbd0ff', color: '#5b5ce6', background: '#f8f8ff' }}
           >
             飞书登录（主方式）
           </Button>

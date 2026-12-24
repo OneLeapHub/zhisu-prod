@@ -74,13 +74,13 @@ export default function MobileDashboard() {
   const maxBar = Math.max(1, ...weekBars.flatMap((b) => [b.planned, b.actual]));
 
   const shortcuts = [
-    canPlan && { key: '/planning', label: '排产编制', desc: '安排机台与计划', icon: <ProjectOutlined />, color: '#0f5c8c' },
-    { key: '/plans', label: '生产计划', desc: '查看当日计划', icon: <ScheduleOutlined />, color: '#1b7f9e' },
-    { key: '/reports', label: '生产报表', desc: '今日产量与达成', icon: <BarChartOutlined />, color: '#14866d' },
-    canStat && { key: '/worklogs', label: '报工记录', desc: '登记作业与开工', icon: <FormOutlined />, color: '#b45309' },
-    canStat && { key: '/attendance', label: '考勤管理', desc: '员工每日考勤', icon: <CalendarOutlined />, color: '#7c5cbf' },
-    canStat && { key: '/orders', label: '工单管理', desc: '开工与完工进度', icon: <ProfileOutlined />, color: '#c2415d' },
-    { key: '/archives', label: '基础档案', desc: '人员产品设备', icon: <DatabaseOutlined />, color: '#4b6b80' },
+    canPlan && { key: '/planning', label: '排产编制', desc: '安排机台与计划', icon: <ProjectOutlined />, color: '#6366f1' },
+    { key: '/plans', label: '生产计划', desc: '查看当日计划', icon: <ScheduleOutlined />, color: '#3b82f6' },
+    { key: '/reports', label: '生产报表', desc: '今日产量与达成', icon: <BarChartOutlined />, color: '#8b5cf6' },
+    canStat && { key: '/worklogs', label: '报工记录', desc: '登记作业与开工', icon: <FormOutlined />, color: '#4f7df7' },
+    canStat && { key: '/attendance', label: '考勤管理', desc: '员工每日考勤', icon: <CalendarOutlined />, color: '#7c5cff' },
+    canStat && { key: '/orders', label: '工单管理', desc: '开工与完工进度', icon: <ProfileOutlined />, color: '#d95b8a' },
+    { key: '/archives', label: '基础档案', desc: '人员产品设备', icon: <DatabaseOutlined />, color: '#0d9f8a' },
   ].filter(Boolean) as { key: string; label: string; desc: string; icon: React.ReactNode; color: string }[];
 
   return (

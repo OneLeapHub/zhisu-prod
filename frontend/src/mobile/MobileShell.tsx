@@ -149,18 +149,18 @@ export default function MobileShell() {
           <div className="m-boot-content">
             <div className="m-boot-mark" aria-hidden="true">
               <svg viewBox="0 0 100 100" fill="none">
-                <circle cx="50" cy="50" r="46" stroke="#e6c48c" strokeWidth="1.5" />
-                <circle cx="50" cy="50" r="37" stroke="#9db6e0" strokeWidth="1.1" opacity=".55" />
-                <path d="M50 27 75 41v28L50 83 25 69V41Z" stroke="#f0d093" strokeWidth="1.7" />
-                <path d="M25 41l25 14 25-14" stroke="#f0d093" strokeWidth="1.7" />
-                <path d="M50 55v28" stroke="#f0d093" strokeWidth="1.7" />
-                <circle cx="50" cy="55" r="3.4" fill="#e6c48c" />
+                <circle cx="50" cy="50" r="46" stroke="#a5aeff" strokeWidth="1.5" />
+                <circle cx="50" cy="50" r="37" stroke="#c4b5fd" strokeWidth="1.1" opacity=".55" />
+                <path d="M50 27 75 41v28L50 83 25 69V41Z" stroke="#6366f1" strokeWidth="1.7" />
+                <path d="M25 41l25 14 25-14" stroke="#6366f1" strokeWidth="1.7" />
+                <path d="M50 55v28" stroke="#7c5cff" strokeWidth="1.7" />
+                <circle cx="50" cy="55" r="3.4" fill="#7c5cff" />
               </svg>
             </div>
             <div className="m-boot-kicker">智塑云 · 注塑车间数字化</div>
             <h1 className="m-boot-title">智塑云</h1>
             <div className="m-boot-divider"><i /><span>◆</span><i /></div>
-            <div className="m-boot-sub">青金月白</div>
+            <div className="m-boot-sub">轻盈 · 清晰 · 协同</div>
             <div className="m-boot-slogan">让每一台机 · 每一张单 · 都清清楚楚</div>
             <div className="m-boot-load">
               <div className="m-boot-bar"><i style={{ width: `${bootProgress}%` }} /></div>
