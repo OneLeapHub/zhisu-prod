@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DatePicker, Button, Table, Tag, Space, Input, Select, InputNumber, message, Empty, Spin, Popconfirm } from 'antd';
+import { DatePicker, Button, Table, Tag, Space, Input, Select, InputNumber, message, Empty, Spin, Popconfirm, Modal, Descriptions } from 'antd';
 import { PlusOutlined, SyncOutlined, SendOutlined, DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
@@ -20,6 +20,8 @@ export default function PlanningPage() {
   const [syncing, setSyncing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [detailWo, setDetailWo] = useState<PlanWo | null>(null);
+  const [flashDraft, setFlashDraft] = useState(false);
 
   const load = async (d = date) => {
     setLoading(true);
@@ -51,7 +53,31 @@ export default function PlanningPage() {
     return planWos.filter((w) => `${w.planWoNo} ${w.name} ${w.customer} ${w.material} ${w.mold}`.toLowerCase().includes(kw));
   }, [planWos, keyword]);
 
-  const addToDraft = (wo: PlanWo) => {
+  const flyToDraft = (sourceEl: HTMLElement | null, label: string) => {
+    if (!sourceEl) return;
+    const src = sourceEl.getBoundingClientRect();
+    const dstEl = document.getElementById('plan-draft-panel');
+    const dst = dstEl?.getBoundingClientRect();
+    const endX = dst ? dst.left + Math.min(180, dst.width / 2) : window.innerWidth - 150;
+    const endY = dst ? Math.max(dst.top + 30, 40) : window.innerHeight - 90;
+    const ghost = document.createElement('div');
+    ghost.textContent = label;
+    ghost.style.cssText = `position:fixed;left:${src.left}px;top:${src.top}px;width:${Math.max(100, Math.min(220, src.width))}px;height:${Math.max(28, src.height)}px;display:flex;align-items:center;justify-content:center;padding:0 10px;border-radius:6px;background:linear-gradient(135deg,#0f5c8c,#14866d);color:#fff;font-size:12px;font-weight:600;z-index:9999;pointer-events:none;box-shadow:0 6px 18px rgba(15,92,140,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+    document.body.appendChild(ghost);
+    const dx = endX - src.left;
+    const dy = endY - src.top;
+    const anim = ghost.animate(
+      [
+        { transform: 'translate(0,0) scale(1)', opacity: 1 },
+        { transform: `translate(${dx * 0.55}px, ${dy * 0.45 - 46}px) scale(.78) rotate(-4deg)`, opacity: 0.9, offset: 0.55 },
+        { transform: `translate(${dx}px, ${dy}px) scale(.2)`, opacity: 0 },
+      ],
+      { duration: 700, easing: 'cubic-bezier(.22,.75,.25,1)' }
+    );
+    anim.onfinish = () => ghost.remove();
+  };
+
+  const addToDraft = (wo: PlanWo, sourceEl?: HTMLElement | null) => {
     if (draftWoSet.has(wo.planWoNo)) return message.info('该工单已在计划草稿中');
     const item: PlanItem = {
       rowId: `pi_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`,
@@ -76,6 +102,9 @@ export default function PlanningPage() {
       planStatus: '草稿',
     };
     setDraft((prev) => [...prev, item]);
+    flyToDraft(sourceEl || null, wo.name);
+    setFlashDraft(true);
+    window.setTimeout(() => setFlashDraft(false), 750);
     message.success(`已加入计划草稿：${wo.name}`);
   };
 
@@ -163,8 +192,34 @@ export default function PlanningPage() {
             locale={{ emptyText: <Empty description="暂无可用工单" /> }}
             scroll={{ x: 1120 }}
             columns={[
-              { title: '工单号', dataIndex: 'planWoNo', width: 150 },
-              { title: '产品名称', dataIndex: 'name', width: 160, ellipsis: true },
+              {
+                title: '工单号', dataIndex: 'planWoNo', width: 150,
+                render: (v: string, r: PlanWo) => (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, fontWeight: 600 }}
+                    onClick={() => setDetailWo(r)}
+                  >
+                    {v}
+                  </Button>
+                ),
+              },
+              {
+                title: '产品名称', dataIndex: 'name', width: 160, ellipsis: true,
+                render: (v: string, r: PlanWo) => (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, maxWidth: 140, textAlign: 'left', whiteSpace: 'normal', height: 'auto' }}
+                    title="点击自动加入计划草稿"
+                    disabled={draftWoSet.has(r.planWoNo)}
+                    onClick={(e) => addToDraft(r, e.currentTarget)}
+                  >
+                    {v}
+                  </Button>
+                ),
+              },
               { title: '物料', dataIndex: 'material', width: 96 },
               { title: '规格', dataIndex: 'spec', width: 150, ellipsis: true },
               { title: '数量', dataIndex: 'qty', width: 76, align: 'right' },
@@ -181,7 +236,7 @@ export default function PlanningPage() {
                     type="link"
                     icon={<PlusOutlined />}
                     disabled={draftWoSet.has(r.planWoNo)}
-                    onClick={() => addToDraft(r)}
+                    onClick={(e) => addToDraft(r, e.currentTarget)}
                   >
                     {draftWoSet.has(r.planWoNo) ? '已加入' : '加入草稿'}
                   </Button>
@@ -191,7 +246,7 @@ export default function PlanningPage() {
           />
         </div>
 
-        <div className="panel">
+        <div className={`panel ${flashDraft ? 'draft-panel-flash' : ''}`} id="plan-draft-panel" style={{ marginTop: 10 }}>
           <div className="panel-title">
             <span>
               ② 计划草稿（{draft.length} 条，数量合计 {totalQty.toLocaleString()}）
@@ -231,7 +286,35 @@ export default function PlanningPage() {
                   />
                 ),
               },
-              { title: '工单号', dataIndex: 'woNo', width: 142 },
+              {
+                title: '工单号', dataIndex: 'woNo', width: 142,
+                render: (v: string, r: PlanItem) => (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, fontWeight: 600 }}
+                    onClick={() => {
+                      const matched = planWos.find((w) => w.planWoNo === v);
+                      setDetailWo(matched || {
+                        planWoNo: v,
+                        name: r.name,
+                        material: r.material,
+                        finished: r.finishedState || '',
+                        spec: r.spec || '',
+                        qty: r.reqQty,
+                        startDate: r.startDate,
+                        releaseDate: r.releaseDate,
+                        customer: r.customer,
+                        mold: r.mold,
+                        process: r.process,
+                        remark: r.remark,
+                      });
+                    }}
+                  >
+                    {v}
+                  </Button>
+                ),
+              },
               { title: '产品名称', dataIndex: 'name', width: 165, ellipsis: true },
               { title: '物料', dataIndex: 'material', width: 88 },
               {
@@ -280,6 +363,33 @@ export default function PlanningPage() {
           )}
         </div>
       </Spin>
+
+      <Modal
+        open={!!detailWo}
+        title={`工单详情${detailWo?.planWoNo ? ` · ${detailWo.planWoNo}` : ''}`}
+        footer={null}
+        width={720}
+        onCancel={() => setDetailWo(null)}
+      >
+        {detailWo && (
+          <Descriptions bordered size="small" column={2} styles={{ label: { width: 96 } }}>
+            <Descriptions.Item label="工单号">{detailWo.planWoNo || '—'}</Descriptions.Item>
+            <Descriptions.Item label="产品名称">{detailWo.name || '—'}</Descriptions.Item>
+            <Descriptions.Item label="物料">{detailWo.material || '—'}</Descriptions.Item>
+            <Descriptions.Item label="规格">{detailWo.spec || '—'}</Descriptions.Item>
+            <Descriptions.Item label="数量">{detailWo.qty ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="完工状态">{detailWo.finished || '—'}</Descriptions.Item>
+            <Descriptions.Item label="开始日期">{detailWo.startDate || '—'}</Descriptions.Item>
+            <Descriptions.Item label="交期">{detailWo.releaseDate || '—'}</Descriptions.Item>
+            <Descriptions.Item label="客户">{detailWo.customer || '—'}</Descriptions.Item>
+            <Descriptions.Item label="模具">{detailWo.mold || '—'}</Descriptions.Item>
+            <Descriptions.Item label="工艺">{detailWo.process || '—'}</Descriptions.Item>
+            <Descriptions.Item label="穴数">{detailWo.cavities ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="销售">{detailWo.sales || '—'}</Descriptions.Item>
+            <Descriptions.Item label="备注">{detailWo.remark || '—'}</Descriptions.Item>
+          </Descriptions>
+        )}
+      </Modal>
     </div>
   );
 }

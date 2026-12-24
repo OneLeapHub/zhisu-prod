@@ -101,3 +101,8 @@ body {
   .stat-value { font-size: 19px; }
   .login-card { padding: 22px 18px; }
 }
+@keyframes draftFlash {
+  0% { box-shadow: 0 0 0 0 rgba(20, 134, 109, 0.45); }
+  100% { box-shadow: 0 0 0 16px rgba(20, 134, 109, 0); }
+}
+.draft-panel-flash { animation: draftFlash 0.75s ease-out; }
