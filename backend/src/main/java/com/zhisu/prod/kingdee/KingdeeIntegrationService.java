@@ -1,0 +1,514 @@
+package com.zhisu.prod.kingdee;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.zhisu.prod.common.BusinessException;
+import com.zhisu.prod.order.WorkOrder;
+import com.zhisu.prod.order.WorkOrderMapper;
+import com.zhisu.prod.system.SettingService;
+import com.zhisu.prod.sync.SyncLog;
+import com.zhisu.prod.sync.SyncLogMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class KingdeeIntegrationService {
+    private static final String DEF_BASE_URL = "http://8.136.125.31:3100";
+    private static final String DEF_TOKEN_URL = "/api/v1/oauth/token";
+    private static final String DEF_WORK_ORDERS_PATH = "/api/v1/integrations/kingdee/work-orders";
+    private static final String DEF_AUTH_HEADER = "Authorization";
+    private static final String DEF_AUTH_PREFIX = "Bearer ";
+    private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private final SettingService settingService;
+    private final WorkOrderMapper workOrderMapper;
+    private final SyncLogMapper syncLogMapper;
+    private final ObjectMapper objectMapper;
+
+    private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+
+    public Map<String, Object> getConfig() {
+        Map<String, Object> cfg = new LinkedHashMap<>();
+        String baseUrl = settingService.get("kingdeeBaseUrl", DEF_BASE_URL);
+        String tokenUrl = settingService.get("kingdeeTokenUrl", DEF_TOKEN_URL);
+        String clientId = settingService.get("kingdeeClientId", "");
+        String clientSecret = settingService.get("kingdeeClientSecret", "");
+        String token = settingService.get("kingdeeToken", "");
+        String authHeader = settingService.get("kingdeeAuthHeader", DEF_AUTH_HEADER);
+        String authPrefix = settingService.get("kingdeeAuthPrefix", DEF_AUTH_PREFIX);
+        String workOrdersPath = settingService.get("kingdeeWorkOrdersPath", DEF_WORK_ORDERS_PATH);
+        cfg.put("baseUrl", baseUrl);
+        cfg.put("tokenUrl", tokenUrl);
+        cfg.put("clientId", clientId);
+        cfg.put("clientSecretConfigured", clientSecret != null && !clientSecret.isBlank());
+        cfg.put("tokenConfigured", token != null && !token.isBlank());
+        cfg.put("authHeader", authHeader);
+        cfg.put("authPrefix", authPrefix);
+        cfg.put("workOrdersPath", workOrdersPath);
+        cfg.put("configured", (token != null && !token.isBlank()) || (clientId != null && !clientId.isBlank() && clientSecret != null && !clientSecret.isBlank()));
+        cfg.put("lastSyncAt", settingService.get("kingdeeLastSyncAt", ""));
+        cfg.put("lastSyncMessage", settingService.get("kingdeeLastSyncMessage", ""));
+        cfg.put("lastSyncStatus", settingService.get("kingdeeLastSyncStatus", ""));
+        return cfg;
+    }
+
+    @Transactional
+    public Map<String, Object> saveConfig(Map<String, Object> body) {
+        String baseUrl = trimToDefault(body.get("baseUrl"), DEF_BASE_URL);
+        String tokenUrl = trimToDefault(body.get("tokenUrl"), DEF_TOKEN_URL);
+        String workOrdersPath = trimToDefault(body.get("workOrdersPath"), DEF_WORK_ORDERS_PATH);
+        String authHeader = trimToDefault(body.get("authHeader"), DEF_AUTH_HEADER);
+        String authPrefix = body.get("authPrefix") == null ? DEF_AUTH_PREFIX : String.valueOf(body.get("authPrefix"));
+        String clientId = trim(body.get("clientId"));
+        String clientSecret = trim(body.get("clientSecret"));
+        String token = trim(body.get("token"));
+        if (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
+        if (workOrdersPath != null && !workOrdersPath.startsWith("/")) workOrdersPath = "/" + workOrdersPath;
+        settingService.put("kingdeeBaseUrl", baseUrl, "金蝶集成平台地址");
+        settingService.put("kingdeeTokenUrl", tokenUrl, "金蝶集成令牌接口地址");
+        settingService.put("kingdeeClientId", clientId, "金蝶集成 client_id");
+        if (!clientSecret.isBlank()) settingService.put("kingdeeClientSecret", clientSecret, "金蝶集成 client_secret");
+        if (!token.isBlank()) settingService.put("kingdeeToken", token, "金蝶集成静态访问令牌");
+        settingService.put("kingdeeAuthHeader", authHeader, "金蝶集成鉴权请求头名称");
+        settingService.put("kingdeeAuthPrefix", authPrefix, "金蝶集成鉴权头前缀");
+        settingService.put("kingdeeWorkOrdersPath", workOrdersPath, "金蝶生产工单接口路径");
+        return getConfig();
+    }
+
+    public Map<String, Object> testConnection() {
+        String token = acquireToken();
+        String endpoint = buildUrl(baseUrl(), workOrdersPath(), null);
+        JsonNode root = getJson(endpoint, token);
+        List<JsonNode> items = extractItems(root);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ok", true);
+        result.put("endpoint", endpoint);
+        result.put("previewCount", items.size());
+        result.put("message", "连接成功，已读取到 " + items.size() + " 条工单数据");
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> syncWorkOrders() {
+        LocalDateTime started = LocalDateTime.now();
+        String message;
+        String status = "SUCCESS";
+        int total = 0;
+        int inserted = 0;
+        int updated = 0;
+        int skipped = 0;
+        try {
+            String token = acquireToken();
+            List<JsonNode> items = fetchAllWorkOrders(token);
+            total = items.size();
+            for (JsonNode item : items) {
+                try {
+                    String action = upsertItem(item);
+                    if ("inserted".equals(action)) inserted++;
+                    else if ("updated".equals(action)) updated++;
+                    else skipped++;
+                } catch (Exception ex) {
+                    skipped++;
+                    log.warn("Kingdee work order row skipped: {}", ex.getMessage());
+                }
+            }
+            message = "金蝶工单同步完成：共 " + total + " 条，新增 " + inserted + " 条，更新 " + updated + " 条" + (skipped > 0 ? "，跳过 " + skipped + " 条" : "");
+            settingService.put("kingdeeLastSyncAt", LocalDateTime.now().format(MINUTE_FMT), "金蝶工单最近同步时间");
+            settingService.put("kingdeeLastSyncMessage", message, "金蝶工单最近同步结果");
+            settingService.put("kingdeeLastSyncStatus", status, "金蝶工单最近同步状态");
+        } catch (BusinessException e) {
+            status = "FAILED";
+            message = e.getMessage();
+            settingService.put("kingdeeLastSyncAt", LocalDateTime.now().format(MINUTE_FMT), "金蝶工单最近同步时间");
+            settingService.put("kingdeeLastSyncMessage", message, "金蝶工单最近同步结果");
+            settingService.put("kingdeeLastSyncStatus", status, "金蝶工单最近同步状态");
+            writeSyncLog(started, status, 0, 0, message);
+            throw e;
+        } catch (Exception e) {
+            status = "FAILED";
+            message = "金蝶工单同步失败：" + e.getMessage();
+            settingService.put("kingdeeLastSyncAt", LocalDateTime.now().format(MINUTE_FMT), "金蝶工单最近同步时间");
+            settingService.put("kingdeeLastSyncMessage", message, "金蝶工单最近同步结果");
+            settingService.put("kingdeeLastSyncStatus", status, "金蝶工单最近同步状态");
+            writeSyncLog(started, status, 0, 0, message);
+            throw new BusinessException(message);
+        }
+        writeSyncLog(started, status, total, inserted + updated, message);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("totalCount", total);
+        result.put("insertedCount", inserted);
+        result.put("updatedCount", updated);
+        result.put("skippedCount", skipped);
+        result.put("message", message);
+        result.put("syncedAt", LocalDateTime.now().format(MINUTE_FMT));
+        result.put("orderCount", workOrderMapper.selectCount(null));
+        return result;
+    }
+
+    private void writeSyncLog(LocalDateTime started, String status, int total, int success, String message) {
+        SyncLog logRow = new SyncLog();
+        logRow.setSource("KINGDEE_WORK_ORDER");
+        logRow.setDirection("pull");
+        logRow.setStatus(status);
+        logRow.setTotalCount(total);
+        logRow.setSuccessCount(success);
+        logRow.setMessage(message);
+        logRow.setStartedAt(started);
+        logRow.setFinishedAt(LocalDateTime.now());
+        syncLogMapper.insert(logRow);
+    }
+
+    private List<JsonNode> fetchAllWorkOrders(String token) throws Exception {
+        String path = workOrdersPath();
+        List<JsonNode> all = new ArrayList<>();
+        Integer cursor = null;
+        int page = 0;
+        while (page < 100) {
+            String url = buildUrl(baseUrl(), path, cursor == null ? null : Map.of("startRow", String.valueOf(cursor), "pageSize", "200"));
+            JsonNode root = getJson(url, token);
+            List<JsonNode> items = extractItems(root);
+            if (items.isEmpty()) break;
+            all.addAll(items);
+            Integer next = extractNextCursor(root, cursor == null ? 0 : cursor);
+            if (next == null || next <= (cursor == null ? -1 : cursor)) break;
+            cursor = next;
+            page++;
+        }
+        return all;
+    }
+
+    private String upsertItem(JsonNode item) {
+        String billNo = text(item, "FBillNo", "BillNo", "orderNo", "工单号");
+        if (billNo == null || billNo.isBlank()) return "skipped";
+        String fid = text(item, "FID", "FId", "Fid", "id");
+        String rowId = text(item, "FRowId", "FRowID", "FEntryId", "FDetailId", "FRowid");
+        String externalId = (fid == null || fid.isBlank() ? billNo : fid) + ":" + (rowId == null || rowId.isBlank() ? "0" : rowId);
+
+        WorkOrder existing = workOrderMapper.selectOne(Wrappers.<WorkOrder>lambdaQuery()
+                .eq(WorkOrder::getExternalId, externalId).last("LIMIT 1"));
+        String orderNo = billNo;
+        if (existing == null) {
+            List<WorkOrder> sameNo = workOrderMapper.selectList(Wrappers.<WorkOrder>lambdaQuery()
+                    .eq(WorkOrder::getOrderNo, billNo).last("LIMIT 2"));
+            if (sameNo.size() == 1 && (sameNo.get(0).getExternalId() == null || sameNo.get(0).getExternalId().isBlank())) {
+                existing = sameNo.get(0);
+            } else if (!sameNo.isEmpty()) {
+                orderNo = billNo + "-" + (rowId == null || rowId.isBlank() ? String.valueOf(Math.abs(externalId.hashCode()) % 10000) : rowId);
+            }
+        }
+        boolean creating = existing == null;
+        WorkOrder wo = creating ? new WorkOrder() : existing;
+        if (creating) {
+            wo.setOrderNo(orderNo);
+            wo.setDoneQty(BigDecimal.ZERO);
+        }
+        wo.setSource("KINGDEE");
+        wo.setExternalId(externalId);
+        String name = text(item, "FMaterialId.FName", "MaterialName", "FName", "物料名称");
+        String spec = text(item, "FMaterialId.FSpecification", "FSpecification", "Specification", "规格型号");
+        String materialNo = text(item, "FMaterialId.FNumber", "FMaterialNumber", "FNumber", "物料编码");
+        String customer = text(item, "FCustomerId.FName", "FCustId.FName", "FCustomer.FName", "CustomerName", "客户");
+        String mold = text(item, "F_MJBH", "FMoldNo", "MoldNo", "模具编号");
+        String qty = text(item, "FQty", "Qty", "数量");
+        String dateStr = text(item, "FDate", "FBillDate", "FCreateDate", "OrderDate", "单据日期");
+        String statusCode = text(item, "FStatus", "业务状态码");
+        String docStatus = text(item, "FDocumentStatus", "单据状态码");
+        String saleOrderNo = text(item, "FSaleOrderNo", "需求单据");
+        String workshop = text(item, "FWorkShop", "F_Workshop", "FDeptId.FName", "车间");
+        String planStart = text(item, "FPlanStartDate", "F_PlanStartDate", "计划开工时间");
+        String planFinish = text(item, "FPlanFinishDate", "F_PlanFinishDate", "计划完工时间");
+        String sales = text(item, "FSaleOrgId.FName", "FSaler.FName", "销售");
+        String process = workshop != null && !workshop.isBlank() ? ("车间 " + workshop) : text(item, "FProcess", "工艺");
+
+        wo.setName(name == null || name.isBlank() ? ("金蝶工单 " + billNo) : name);
+        wo.setModel(spec);
+        wo.setMaterial(materialNo);
+        wo.setCustomer(customer);
+        wo.setMold(mold);
+        wo.setReqQty(decimal(qty));
+        wo.setOrderDate(parseDate(dateStr));
+        wo.setSales(sales);
+        wo.setProcess(process);
+        String mappedStatus = mapStatus(statusCode, docStatus);
+        if (creating || !"已完工".equals(wo.getStatus())) {
+            wo.setStatus(mappedStatus);
+            if ("生产中".equals(mappedStatus) && wo.getStartDate() == null) wo.setStartDate(parseDate(planStart));
+            if ("已完工".equals(mappedStatus) && wo.getFinishDate() == null) wo.setFinishDate(parseDate(planFinish) != null ? parseDate(planFinish) : LocalDate.now());
+            if ("生产中".equals(mappedStatus) && wo.getStartDate() == null) wo.setStartDate(LocalDate.now());
+        }
+        StringBuilder remark = new StringBuilder();
+        if (saleOrderNo != null && !saleOrderNo.isBlank()) remark.append("需求单据 ").append(saleOrderNo);
+        if (workshop != null && !workshop.isBlank()) remark.append(remark.length() > 0 ? " · " : "").append("车间 ").append(workshop);
+        if (planStart != null && !planStart.isBlank()) remark.append(remark.length() > 0 ? " · " : "").append("计划开工 ").append(planStart);
+        if (planFinish != null && !planFinish.isBlank()) remark.append(remark.length() > 0 ? " · " : "").append("计划完工 ").append(planFinish);
+        if (remark.length() > 0) wo.setRemark(remark.toString());
+        if (creating) workOrderMapper.insert(wo); else workOrderMapper.updateById(wo);
+        return creating ? "inserted" : "updated";
+    }
+
+    private String mapStatus(String statusCode, String docStatus) {
+        String code = statusCode == null ? "" : statusCode.trim();
+        if (code.endsWith(".0")) code = code.substring(0, code.length() - 2);
+        switch (code) {
+            case "4" -> { return "生产中"; }
+            case "5", "6", "7" -> { return "已完工"; }
+            case "1", "2", "3" -> { return "待开工"; }
+            default -> { }
+        }
+        if ("C".equalsIgnoreCase(docStatus) || "已审核".equals(docStatus)) return "待开工";
+        return "待开工";
+    }
+
+    private String acquireToken() {
+        String staticToken = trim(settingService.get("kingdeeToken", ""));
+        if (!staticToken.isBlank()) return staticToken;
+        String clientId = trim(settingService.get("kingdeeClientId", ""));
+        String clientSecret = trim(settingService.get("kingdeeClientSecret", ""));
+        if (clientId.isBlank() || clientSecret.isBlank()) {
+            throw new BusinessException("请先配置金蝶集成凭证：client_id 和 client_secret（或直接填写访问令牌）");
+        }
+        String baseUrl = baseUrl();
+        String tokenPath = settingService.get("kingdeeTokenUrl", DEF_TOKEN_URL);
+        String endpoint = tokenPath.startsWith("http://") || tokenPath.startsWith("https://") ? tokenPath : buildUrl(baseUrl, tokenPath, null);
+        try {
+            ObjectNode payload = objectMapper.createObjectNode();
+            payload.put("client_id", clientId);
+            payload.put("client_secret", clientSecret);
+            payload.put("clientId", clientId);
+            payload.put("clientSecret", clientSecret);
+            payload.put("grant_type", "client_credentials");
+            HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
+                    .timeout(Duration.ofSeconds(20))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> resp = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            String body = resp.body() == null ? "" : resp.body();
+            if (resp.statusCode() >= 400) {
+                throw new BusinessException("获取金蝶集成访问令牌失败（HTTP " + resp.statusCode() + "）：" + snippet(body));
+            }
+            JsonNode root = objectMapper.readTree(body);
+            String token = findToken(root);
+            if (token == null || token.isBlank()) {
+                throw new BusinessException("令牌接口返回中没有找到 token 字段：" + snippet(body));
+            }
+            return token;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException("获取金蝶集成访问令牌失败：" + e.getMessage());
+        }
+    }
+
+    private String findToken(JsonNode node) {
+        if (node == null || node.isNull()) return null;
+        if (node.isObject()) {
+            for (String key : new String[]{"access_token", "accessToken", "token", "appToken", "app_token"}) {
+                JsonNode v = node.get(key);
+                if (v != null && v.isTextual() && !v.asText().isBlank()) return v.asText();
+            }
+            for (String nested : new String[]{"data", "result", "token"}) {
+                JsonNode v = node.get(nested);
+                String found = findToken(v);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private JsonNode getJson(String url, String token) {
+        try {
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(30))
+                    .header("Accept", "application/json")
+                    .GET();
+            if (token != null && !token.isBlank()) {
+                String header = settingService.get("kingdeeAuthHeader", DEF_AUTH_HEADER);
+                String prefix = settingService.get("kingdeeAuthPrefix", DEF_AUTH_PREFIX);
+                builder.header(header.isBlank() ? DEF_AUTH_HEADER : header, prefix + token);
+            }
+            HttpResponse<String> resp = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            String body = resp.body() == null ? "" : resp.body();
+            if (resp.statusCode() >= 400) {
+                String hint = resp.statusCode() == 401 ? "（认证失败，请核对令牌接口/鉴权头格式与凭证是否匹配）" : "";
+                throw new BusinessException("金蝶集成接口返回 HTTP " + resp.statusCode() + hint + "：" + snippet(body));
+            }
+            return objectMapper.readTree(body);
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException("调用金蝶集成接口失败：" + e.getMessage());
+        }
+    }
+
+    private List<JsonNode> extractItems(JsonNode root) {
+        List<JsonNode> list = new ArrayList<>();
+        JsonNode arr = findArray(root, 0);
+        if (arr != null) for (JsonNode n : arr) list.add(n);
+        return list;
+    }
+
+    private JsonNode findArray(JsonNode node, int depth) {
+        if (node == null || depth > 4) return null;
+        if (node.isArray()) return node;
+        if (node.isObject()) {
+            for (String key : new String[]{"items", "records", "list", "rows", "data", "result", "results", "content"}) {
+                JsonNode v = node.get(key);
+                if (v != null && v.isArray()) return v;
+            }
+            for (String key : new String[]{"data", "result", "results", "payload"}) {
+                JsonNode v = node.get(key);
+                JsonNode found = findArray(v, depth + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private Integer extractNextCursor(JsonNode root, int current) {
+        JsonNode target = root.has("data") && root.get("data").isObject() ? root.get("data") : root;
+        for (String key : new String[]{"nextStartRow", "nextRow", "nextCursor", "nextOffset"}) {
+            JsonNode v = target.get(key);
+            if (v == null && root != target) v = root.get(key);
+            if (v != null && !v.isNull()) {
+                if (v.isNumber()) return v.asInt();
+                if (v.isTextual() && !v.asText().isBlank()) {
+                    try { return Integer.parseInt(v.asText().trim()); } catch (Exception ignored) { }
+                }
+                if (v.isBoolean()) return null;
+            }
+        }
+        JsonNode hasMore = target.get("hasMore");
+        if (hasMore != null && hasMore.isBoolean() && !hasMore.asBoolean()) return null;
+        JsonNode total = target.get("total");
+        if (total != null && total.isNumber()) {
+            int next = current + 1;
+            return next < total.asInt() ? next : null;
+        }
+        return null;
+    }
+
+    private String text(JsonNode node, String... keys) {
+        if (node == null || !node.isObject()) return null;
+        for (String key : keys) {
+            JsonNode v = node.get(key);
+            if (v == null && key.contains(".")) {
+                String[] parts = key.split("\\.");
+                JsonNode cur = node;
+                for (String p : parts) {
+                    if (cur == null || !cur.isObject()) { cur = null; break; }
+                    JsonNode next = cur.get(p);
+                    if (next == null) {
+                        java.util.Iterator<String> it = cur.fieldNames();
+                        while (it.hasNext()) {
+                            String fn = it.next();
+                            if (fn.equalsIgnoreCase(p)) { next = cur.get(fn); break; }
+                        }
+                    }
+                    cur = next;
+                }
+                v = cur;
+            }
+            if (v == null) {
+                java.util.Iterator<String> it = node.fieldNames();
+                while (it.hasNext()) {
+                    String fn = it.next();
+                    if (fn.equalsIgnoreCase(key)) { v = node.get(fn); break; }
+                }
+            }
+            if (v != null && !v.isNull()) {
+                if (v.isTextual() || v.isNumber() || v.isBoolean()) {
+                    String s = v.asText();
+                    if (!s.isBlank()) return s;
+                } else if (v.isObject()) {
+                    for (String sub : new String[]{"FName", "name", "Name", "FNumber", "value", "id"}) {
+                        JsonNode sv = v.get(sub);
+                        if (sv != null && !sv.isNull() && !sv.asText().isBlank()) return sv.asText();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private BigDecimal decimal(String s) {
+        if (s == null || s.isBlank()) return BigDecimal.ZERO;
+        try { return new BigDecimal(s.trim()); } catch (Exception e) { return BigDecimal.ZERO; }
+    }
+
+    private LocalDate parseDate(String s) {
+        if (s == null || s.isBlank()) return null;
+        String v = s.trim();
+        try {
+            if (v.length() >= 10 && v.charAt(4) == '-') return LocalDate.parse(v.substring(0, 10));
+        } catch (Exception ignored) { }
+        for (String pattern : new String[]{"yyyy/MM/dd", "yyyyMMdd", "yyyy.MM.dd"}) {
+            try { return LocalDate.parse(v.length() > 10 ? v.substring(0, 10) : v, DateTimeFormatter.ofPattern(pattern)); } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    private String baseUrl() {
+        String base = settingService.get("kingdeeBaseUrl", DEF_BASE_URL).trim();
+        return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+    }
+
+    private String workOrdersPath() {
+        String p = settingService.get("kingdeeWorkOrdersPath", DEF_WORK_ORDERS_PATH).trim();
+        return p.startsWith("/") ? p : "/" + p;
+    }
+
+    private String buildUrl(String base, String path, Map<String, String> query) {
+        String url = path.startsWith("http://") || path.startsWith("https://") ? path : base + (path.startsWith("/") ? path : "/" + path);
+        if (query != null && !query.isEmpty()) {
+            StringBuilder sb = new StringBuilder(url);
+            sb.append(url.contains("?") ? "&" : "?");
+            boolean first = true;
+            for (Map.Entry<String, String> e : query.entrySet()) {
+                if (!first) sb.append("&");
+                sb.append(URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8)).append("=")
+                        .append(URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8));
+                first = false;
+            }
+            return sb.toString();
+        }
+        return url;
+    }
+
+    private String snippet(String body) {
+        String s = body == null ? "" : body.replaceAll("\\s+", " ").trim();
+        return s.length() > 300 ? s.substring(0, 300) + "…" : s;
+    }
+
+    private String trimToDefault(Object o, String def) {
+        String s = trim(o);
+        return s.isBlank() ? def : s;
+    }
+
+    private String trim(Object o) {
+        return o == null ? "" : String.valueOf(o).trim();
+    }
+}

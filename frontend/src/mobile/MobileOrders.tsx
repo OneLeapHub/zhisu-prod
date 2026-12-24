@@ -76,7 +76,7 @@ export default function MobileOrders() {
   const syncOrders = async () => {
     setSyncing(true);
     try {
-      const res = await api.post<any>('/work-orders/sync');
+      const res = await api.post<any>('/kingdee/work-orders/sync');
       message.success(`工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       await load();
     } finally {

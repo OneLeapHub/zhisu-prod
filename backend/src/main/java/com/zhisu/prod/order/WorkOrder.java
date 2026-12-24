@@ -31,6 +31,8 @@ public class WorkOrder {
     private String process;
     private String remark;
     private String planRemark;
+    private String source;
+    private String externalId;
     @TableLogic
     private Integer deleted;
     private LocalDateTime createdAt;

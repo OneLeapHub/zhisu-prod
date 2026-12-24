@@ -3,7 +3,7 @@ import {
   Button, Table, Tag, Space, Input, Select, Modal, Form, DatePicker, InputNumber,
   Popconfirm, message, Empty, Segmented, Tooltip,
 } from 'antd';
-import { PlusOutlined, SyncOutlined, ReloadOutlined, DownloadOutlined, PlayCircleOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import { PlusOutlined, SyncOutlined, ReloadOutlined, DownloadOutlined, PlayCircleOutlined, CheckCircleOutlined, ApiOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
@@ -19,6 +19,7 @@ export default function OrdersPage() {
   const { hasRole } = useAuth();
   const navigate = useNavigate();
   const canEdit = hasRole('STAT', 'ADMIN');
+  const isAdmin = hasRole('ADMIN');
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('全部');
@@ -30,6 +31,11 @@ export default function OrdersPage() {
   const [readonly, setReadonly] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const [kdOpen, setKdOpen] = useState(false);
+  const [kdConfig, setKdConfig] = useState<any>(null);
+  const [kdSaving, setKdSaving] = useState(false);
+  const [kdTesting, setKdTesting] = useState(false);
+  const [kdForm] = Form.useForm();
 
   const load = async (status = statusFilter, kw = keyword) => {
     setLoading(true);
@@ -120,11 +126,58 @@ export default function OrdersPage() {
   const syncOrders = async () => {
     setSyncing(true);
     try {
-      const res = await api.post<any>('/work-orders/sync');
-      message.success(`工单同步完成，共 ${res?.totalCount ?? 0} 条`);
+      const res = await api.post<any>('/kingdee/work-orders/sync');
+      message.success(res?.message || `工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       await load();
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const openKingdee = async () => {
+    const cfg = await api.get<any>('/kingdee/config');
+    setKdConfig(cfg);
+    kdForm.setFieldsValue({
+      baseUrl: cfg?.baseUrl || 'http://8.136.125.31:3100',
+      tokenUrl: cfg?.tokenUrl || '/api/v1/oauth/token',
+      workOrdersPath: cfg?.workOrdersPath || '/api/v1/integrations/kingdee/work-orders',
+      clientId: cfg?.clientId || '',
+      clientSecret: '',
+      token: '',
+      authHeader: cfg?.authHeader || 'Authorization',
+      authPrefix: cfg?.authPrefix ?? 'Bearer ',
+    });
+    setKdOpen(true);
+  };
+
+  const kingdeePayload = async () => {
+    const v = await kdForm.validateFields();
+    return { ...v, clientSecret: v.clientSecret || '', token: v.token || '' };
+  };
+
+  const saveKingdee = async (silent = false) => {
+    setKdSaving(true);
+    try {
+      const payload = await kingdeePayload();
+      const cfg = await api.put<any>('/kingdee/config', payload);
+      setKdConfig(cfg);
+      kdForm.setFieldsValue({ ...kdForm.getFieldsValue(), clientSecret: '', token: '' });
+      if (!silent) message.success('金蝶集成配置已保存');
+      return cfg;
+    } finally {
+      setKdSaving(false);
+    }
+  };
+
+  const testKingdee = async () => {
+    setKdTesting(true);
+    try {
+      const cfg = await saveKingdee(true);
+      if (!cfg) return;
+      const res = await api.post<any>('/kingdee/test');
+      message.success(res?.message || '连接成功');
+    } finally {
+      setKdTesting(false);
     }
   };
 
@@ -175,6 +228,7 @@ export default function OrdersPage() {
           </Space>
           <Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>刷新</Button>
           <Button icon={<DownloadOutlined />} onClick={doExport}>导出 Excel</Button>
+          {isAdmin && <Button icon={<ApiOutlined />} onClick={openKingdee}>金蝶配置</Button>}
           {canEdit && <Button icon={<SyncOutlined />} onClick={syncOrders} loading={syncing}>同步工单</Button>}
           {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增工单</Button>}
         </Space>
@@ -296,6 +350,57 @@ export default function OrdersPage() {
             <Input.TextArea rows={2} placeholder="计划备注，如：优先排产 / 等料 / 换模后生产" />
           </Form.Item>
         </Form>
+      </Modal>
+    <Modal
+        title="金蝶集成配置"
+        open={kdOpen}
+        onCancel={() => setKdOpen(false)}
+        width={620}
+        destroyOnClose
+        footer={[
+          <Button key="cancel" onClick={() => setKdOpen(false)}>取消</Button>,
+          <Button key="save" onClick={() => saveKingdee()} loading={kdSaving} disabled={kdTesting}>保存配置</Button>,
+          <Button key="test" type="primary" onClick={testKingdee} loading={kdTesting} disabled={kdSaving}>保存并测试连接</Button>,
+        ]}
+      >
+        <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 10, background: '#f5f7ff', color: '#5b678a', fontSize: 12.5, lineHeight: 1.7 }}>
+          按集成平台「调用规范」填写：令牌接口用于换取 token（使用 client_id / client_secret），之后调用工单接口时请求头为
+          <b> {kdForm.getFieldValue('authHeader') || 'Authorization'}: {(kdForm.getFieldValue('authPrefix') ?? 'Bearer ')}&lt;token&gt;</b>。
+          如果平台直接提供静态令牌，可只填「访问令牌」。
+        </div>
+        <Form form={kdForm} layout="vertical" requiredMark={false}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px' }}>
+            <Form.Item name="baseUrl" label="集成平台地址" rules={[{ required: true, message: '请输入集成平台地址' }]}>
+              <Input placeholder="http://8.136.125.31:3100" />
+            </Form.Item>
+            <Form.Item name="tokenUrl" label="令牌接口地址" rules={[{ required: true, message: '请输入令牌接口地址' }]}>
+              <Input placeholder="/api/v1/oauth/token 或完整地址" />
+            </Form.Item>
+            <Form.Item name="clientId" label="client_id">
+              <Input placeholder="集成平台分配的应用 client_id" autoComplete="off" />
+            </Form.Item>
+            <Form.Item name="clientSecret" label="client_secret">
+              <Input.Password placeholder={kdConfig?.clientSecretConfigured ? '已配置，留空表示不修改' : '集成平台分配的应用 client_secret'} autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item name="token" label="访问令牌（可选）">
+              <Input.Password placeholder={kdConfig?.tokenConfigured ? '已配置，留空表示不修改' : '有静态令牌时直接填写'} autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item name="workOrdersPath" label="生产工单接口路径" rules={[{ required: true, message: '请输入生产工单接口路径' }]}>
+              <Input placeholder="/api/v1/integrations/kingdee/work-orders" />
+            </Form.Item>
+            <Form.Item name="authHeader" label="鉴权头名称">
+              <Input placeholder="Authorization" />
+            </Form.Item>
+            <Form.Item name="authPrefix" label="鉴权头前缀">
+              <Input placeholder="Bearer " />
+            </Form.Item>
+          </div>
+        </Form>
+        {kdConfig?.lastSyncAt && (
+          <div style={{ fontSize: 12, color: kdConfig.lastSyncStatus === 'SUCCESS' ? '#0e9f7a' : '#e05263' }}>
+            上次同步：{kdConfig.lastSyncAt} · {kdConfig.lastSyncMessage}
+          </div>
+        )}
       </Modal>
     </div>
   );

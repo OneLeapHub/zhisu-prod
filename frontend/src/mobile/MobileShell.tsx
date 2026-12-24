@@ -142,8 +142,8 @@ export default function MobileShell() {
         const res = await api.post<any>('/plan-work-orders/sync');
         message.success(`可用工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       } else {
-        const res = await api.post<any>('/work-orders/sync');
-        message.success(`工单同步完成，共 ${res?.totalCount ?? 0} 条`);
+        const res = await api.post<any>('/kingdee/work-orders/sync');
+        message.success(res?.message || `工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       }
       window.dispatchEvent(new CustomEvent('zhisu:refresh'));
     } catch {
