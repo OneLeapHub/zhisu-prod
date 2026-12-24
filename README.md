@@ -64,7 +64,7 @@ $env:MYSQL_HOST="localhost"
 $env:MYSQL_PORT="3306"
 $env:MYSQL_DATABASE="zhisu_prod"
 $env:MYSQL_USERNAME="root"
-$env:MYSQL_PASSWORD="你的MySQL密码"
+$env:MYSQL_PASSWORD="123456"
 ```
 
 首次连接会自动创建 `zhisu_prod` 库，Flyway 自动建表，空库首次启动自动初始化演示数据。
