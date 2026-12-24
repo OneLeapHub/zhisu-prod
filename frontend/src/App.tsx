@@ -52,9 +52,9 @@ export default function AppRoutes() {
         <Route path="/plans" element={<PlansPage />} />
         <Route path="/planning" element={<RoleGuard roles={['SUPERVISOR', 'ADMIN']}><PlanningPage /></RoleGuard>} />
         <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/worklogs" element={<WorkLogsPage />} />
-        <Route path="/attendance" element={<AttendancePage />} />
-        <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/worklogs" element={<RoleGuard roles={['STAT', 'ADMIN']}><WorkLogsPage /></RoleGuard>} />
+        <Route path="/attendance" element={<RoleGuard roles={['STAT', 'ADMIN']}><AttendancePage /></RoleGuard>} />
+        <Route path="/orders" element={<RoleGuard roles={['STAT', 'ADMIN']}><OrdersPage /></RoleGuard>} />
         <Route path="/archives" element={<ArchivesPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

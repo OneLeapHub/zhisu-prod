@@ -33,9 +33,9 @@ export default function AppLayout() {
     { key: '/plans', icon: <ScheduleOutlined />, label: '生产计划' },
     { key: '/planning', icon: <ProjectOutlined />, label: '排产编制', roles: ['SUPERVISOR', 'ADMIN'] },
     { key: '/reports', icon: <BarChartOutlined />, label: '生产报表' },
-    { key: '/worklogs', icon: <FormOutlined />, label: '报工记录' },
-    { key: '/attendance', icon: <CalendarOutlined />, label: '考勤管理' },
-    { key: '/orders', icon: <ProfileOutlined />, label: '工单管理' },
+    { key: '/worklogs', icon: <FormOutlined />, label: '报工记录', roles: ['STAT', 'ADMIN'] },
+    { key: '/attendance', icon: <CalendarOutlined />, label: '考勤管理', roles: ['STAT', 'ADMIN'] },
+    { key: '/orders', icon: <ProfileOutlined />, label: '工单管理', roles: ['STAT', 'ADMIN'] },
     { key: '/archives', icon: <DatabaseOutlined />, label: '基础档案' },
   ];
   const menuItems = allItems

@@ -24,6 +24,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/work-orders")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('STAT','ADMIN')")
 public class WorkOrderController {
     private final WorkOrderMapper mapper;
     private final SyncLogMapper syncLogMapper;
@@ -73,7 +74,7 @@ public class WorkOrderController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> create(@RequestBody WorkOrder body) {
         if (body.getName() == null || body.getName().isBlank()) throw new BusinessException("产品名称不能为空");
@@ -96,7 +97,7 @@ public class WorkOrderController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<WorkOrder> update(@PathVariable Long id, @RequestBody WorkOrder body) {
         WorkOrder existing = require(id);
@@ -110,7 +111,7 @@ public class WorkOrderController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> delete(@PathVariable Long id) {
         WorkOrder existing = require(id);
@@ -120,7 +121,7 @@ public class WorkOrderController {
     }
 
     @PostMapping("/{id}/start")
-    @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<WorkOrder> start(@PathVariable Long id) {
         WorkOrder wo = require(id);
@@ -134,7 +135,7 @@ public class WorkOrderController {
     }
 
     @PostMapping("/{id}/finish")
-    @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<WorkOrder> finish(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
         WorkOrder wo = require(id);
@@ -152,7 +153,7 @@ public class WorkOrderController {
     }
 
     @PostMapping("/sync")
-    @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> sync() {
         long count = mapper.selectCount(null);

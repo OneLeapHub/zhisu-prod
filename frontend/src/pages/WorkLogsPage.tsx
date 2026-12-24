@@ -11,8 +11,8 @@ const STATES = ['生产', '待调机', '待换模', '清机换料', '流水线',
 
 export default function WorkLogsPage() {
   const { hasRole } = useAuth();
-  const canEdit = hasRole('STAT', 'SUPERVISOR', 'ADMIN');
-  const canSync = hasRole('STAT', 'SUPERVISOR', 'ADMIN');
+  const canEdit = hasRole('STAT', 'ADMIN');
+  const canSync = hasRole('STAT', 'ADMIN');
   const [date, setDate] = useState('2026-12-22');
   const [rows, setRows] = useState<WorkLogRow[]>([]);
   const [loading, setLoading] = useState(false);

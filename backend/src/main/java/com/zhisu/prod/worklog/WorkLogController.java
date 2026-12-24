@@ -19,6 +19,7 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/v1/work-logs")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('STAT','ADMIN')")
 public class WorkLogController {
     private final WorkLogMapper mapper;
     private final SyncLogMapper syncLogMapper;
@@ -33,7 +34,7 @@ public class WorkLogController {
     }
 
     @PutMapping
-    @PreAuthorize("hasAnyRole('STAT','SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<List<WorkLog>> save(@RequestParam String date, @RequestBody Map<String, Object> body) {
         LocalDate d = LocalDate.parse(date);
@@ -62,7 +63,7 @@ public class WorkLogController {
     }
 
     @PostMapping("/sync")
-    @PreAuthorize("hasAnyRole('STAT','SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> sync(@RequestBody(required = false) Map<String, Object> body) {
         String date = body == null ? null : text(body.get("date"), null);

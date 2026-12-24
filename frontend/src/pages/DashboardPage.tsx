@@ -5,10 +5,13 @@ import ReactECharts from 'echarts-for-react';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
 import { num } from '../utils/format';
+import { useAuth } from '../auth';
 import type { PlanItem, ProductionPlan, ReportRow, WorkOrder, CurrentReport } from '../types';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const { hasRole } = useAuth();
+  const canStat = hasRole('STAT', 'ADMIN');
   const [loading, setLoading] = useState(true);
   const [today, setToday] = useState('2026-12-22');
   const [plan, setPlan] = useState<ProductionPlan | null>(null);
@@ -29,7 +32,7 @@ export default function DashboardPage() {
         const [p, r, o, pl, ch] = await Promise.all([
           api.get<ProductionPlan>('/production-plans', { params: { date: t } }),
           api.get<CurrentReport>('/reports/current', { params: { date: t } }),
-          api.get<any>('/work-orders', { params: { size: 200, page: 1 } }),
+          canStat ? api.get<any>('/work-orders', { params: { size: 200, page: 1 } }) : Promise.resolve({ records: [] }),
           api.get<ProductionPlan[]>('/production-plans/list'),
           api.get<any[]>('/plan-qty-changes'),
         ]);
@@ -99,14 +102,14 @@ export default function DashboardPage() {
         <Space wrap>
           <Button type="primary" onClick={() => navigate('/planning')}>排产编制</Button>
           <Button onClick={() => navigate('/reports')}>查看生产报表</Button>
-          <Button onClick={() => navigate('/worklogs')}>报工记录</Button>
-          <Button onClick={() => navigate('/attendance')}>考勤管理</Button>
-          <Button onClick={() => navigate('/orders')}>工单管理</Button>
+          {canStat && <Button onClick={() => navigate('/worklogs')}>报工记录</Button>}
+          {canStat && <Button onClick={() => navigate('/attendance')}>考勤管理</Button>}
+          {canStat && <Button onClick={() => navigate('/orders')}>工单管理</Button>}
         </Space>
       </div>
 
       <Spin spinning={loading}>
-        <div className="stat-grid stat-grid-5">
+        <div className={canStat ? 'stat-grid stat-grid-5' : 'stat-grid'}>
           <div className="stat-card">
             <div className="stat-label">今日排产明细</div>
             <div className="stat-value">{items.length}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>条</span></div>
@@ -117,21 +120,25 @@ export default function DashboardPage() {
             <div className="stat-value">{todayOutput.toLocaleString()}</div>
             <div className="stat-hint">报表状态：{report?.status || '—'} · v{report?.version || 0}</div>
           </div>
-          <div className="stat-card">
-            <div className="stat-label">在制工单</div>
-            <div className="stat-value">{producing}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>张</span></div>
-            <div className="stat-hint">待开工 {waiting} · 已完工 {finished}</div>
-          </div>
+          {canStat && (
+            <div className="stat-card">
+              <div className="stat-label">在制工单</div>
+              <div className="stat-value">{producing}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>张</span></div>
+              <div className="stat-hint">待开工 {waiting} · 已完工 {finished}</div>
+            </div>
+          )}
           <div className="stat-card warn">
             <div className="stat-label">本月数量变更</div>
             <div className="stat-value">{changesCount}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>次</span></div>
             <div className="stat-hint">主管调整计划数量并留痕</div>
           </div>
-          <div className="stat-card accent">
-            <div className="stat-label">工单总量</div>
-            <div className="stat-value">{orders.length}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>张</span></div>
-            <div className="stat-hint">Excel 导出 / 同步均可用</div>
-          </div>
+          {canStat && (
+            <div className="stat-card accent">
+              <div className="stat-label">工单总量</div>
+              <div className="stat-value">{orders.length}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>张</span></div>
+              <div className="stat-hint">Excel 导出 / 同步均可用</div>
+            </div>
+          )}
         </div>
 
         <Row gutter={[10, 10]}>
@@ -141,12 +148,14 @@ export default function DashboardPage() {
               <ReactECharts option={trendOption} style={{ height: 260 }} notMerge />
             </div>
           </Col>
-          <Col xs={24} lg={9}>
-            <div className="panel">
-              <div className="panel-title">工单状态分布</div>
-              {orders.length === 0 ? <Empty description="暂无工单" /> : <ReactECharts option={statusOption} style={{ height: 260 }} notMerge />}
-            </div>
-          </Col>
+          {canStat && (
+            <Col xs={24} lg={9}>
+              <div className="panel">
+                <div className="panel-title">工单状态分布</div>
+                {orders.length === 0 ? <Empty description="暂无工单" /> : <ReactECharts option={statusOption} style={{ height: 260 }} notMerge />}
+              </div>
+            </Col>
+          )}
         </Row>
 
         <div className="panel" style={{ marginTop: 10 }}>

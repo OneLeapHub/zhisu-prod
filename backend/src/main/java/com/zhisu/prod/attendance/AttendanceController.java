@@ -23,6 +23,7 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/v1/attendance")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('STAT','ADMIN')")
 public class AttendanceController {
     private final AttendanceCellMapper cellMapper;
     private final AttendanceSettingMapper settingMapper;
@@ -62,7 +63,7 @@ public class AttendanceController {
     }
 
     @PutMapping("/cells")
-    @PreAuthorize("hasAnyRole('STAT','SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> saveCells(@RequestBody Map<String, Object> body) {
         String m = body.get("month") == null ? defaultMonth : String.valueOf(body.get("month"));
@@ -99,7 +100,7 @@ public class AttendanceController {
     }
 
     @PutMapping("/std")
-    @PreAuthorize("hasAnyRole('STAT','SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> saveStd(@RequestBody Map<String, Object> body) {
         String m = body.get("month") == null ? defaultMonth : String.valueOf(body.get("month"));
@@ -119,7 +120,7 @@ public class AttendanceController {
     }
 
     @PostMapping("/sync-feishu")
-    @PreAuthorize("hasAnyRole('STAT','SUPERVISOR','ADMIN')")
+    @PreAuthorize("hasAnyRole('STAT','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> syncFeishu(@RequestBody(required = false) Map<String, Object> body) {
         String m = body != null && body.get("month") != null ? String.valueOf(body.get("month")) : defaultMonth;

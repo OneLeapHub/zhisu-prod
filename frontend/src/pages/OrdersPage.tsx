@@ -14,7 +14,7 @@ const STATUS_COLOR: Record<string, string> = { 待开工: 'default', 生产中: 
 
 export default function OrdersPage() {
   const { hasRole } = useAuth();
-  const canEdit = hasRole('SUPERVISOR', 'ADMIN');
+  const canEdit = hasRole('STAT', 'ADMIN');
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('全部');

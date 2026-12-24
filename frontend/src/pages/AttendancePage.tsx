@@ -53,7 +53,7 @@ interface DirtyCell {
 
 export default function AttendancePage() {
   const { hasRole } = useAuth();
-  const canEdit = hasRole('STAT', 'SUPERVISOR', 'ADMIN');
+  const canEdit = hasRole('STAT', 'ADMIN');
   const [month, setMonth] = useState('2026-12');
   const [att, setAtt] = useState<AttendanceResponse | null>(null);
   const [group, setGroup] = useState('worker');
