@@ -5,12 +5,14 @@ import {
 import {
   SearchOutlined, ReloadOutlined, SyncOutlined, RightOutlined, LeftOutlined, UndoOutlined,
   CheckOutlined, CloseOutlined, DeleteOutlined, InfoCircleOutlined, CalendarOutlined,
+  SaveOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
 import type { AttendanceCellData, AttendanceResponse } from '../types';
 import { num } from '../utils/format';
+import { registerNavigationGuard } from '../utils/navigationGuard';
 import './attendance.css';
 
 type GroupKey = 'mgmt' | 'worker';
@@ -89,11 +91,64 @@ export default function AttendancePage() {
   const [drawer, setDrawer] = useState<{ empId: string; date: string } | null>(null);
   const [draft, setDraft] = useState<{ status: string; hours: number; remark: string }>({ status: 'empty', hours: 0, remark: '' });
   const [draftSaving, setDraftSaving] = useState(false);
+  const [dirtyCells, setDirtyCells] = useState<Record<string, { group: GroupKey; empId: string; date: string; cell: AttendanceCellData }>>({});
+  const [savingAll, setSavingAll] = useState(false);
+  const [leavePrompt, setLeavePrompt] = useState<{ text: string; confirmText: string } | null>(null);
   const [anomalyOpen, setAnomalyOpen] = useState(false);
   const [anomalies, setAnomalies] = useState<any[]>([]);
   const [anomalyLoading, setAnomalyLoading] = useState(false);
 
   const clickTimer = useRef<number | null>(null);
+  const leaveResolveRef = useRef<((ok: boolean) => void) | null>(null);
+  const leaveActionRef = useRef<(() => void | Promise<void>) | null>(null);
+  const dirtyCount = Object.keys(dirtyCells).length;
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirtyCount > 0;
+
+  const askLeave = (text: string, confirmText: string, action?: () => void | Promise<void>) => (
+    new Promise<boolean>((resolve) => {
+      leaveResolveRef.current = resolve;
+      leaveActionRef.current = action || null;
+      setLeavePrompt({ text, confirmText });
+    })
+  );
+
+  const cancelLeave = () => {
+    setLeavePrompt(null);
+    const resolve = leaveResolveRef.current;
+    leaveResolveRef.current = null;
+    leaveActionRef.current = null;
+    resolve?.(false);
+  };
+
+  const confirmLeave = async () => {
+    const resolve = leaveResolveRef.current;
+    const action = leaveActionRef.current;
+    leaveResolveRef.current = null;
+    leaveActionRef.current = null;
+    setLeavePrompt(null);
+    if (action) await action();
+    resolve?.(true);
+  };
+
+  useEffect(() => {
+    const unregister = registerNavigationGuard(() => {
+      if (!dirtyRef.current) return true;
+      return askLeave('离开页面将丢失尚未保存的考勤修改，是否继续离开？', '放弃修改并离开');
+    });
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      unregister();
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      leaveResolveRef.current?.(false);
+      leaveResolveRef.current = null;
+    };
+  }, []);
 
   const load = async (m = month) => {
     setLoading(true);
@@ -101,6 +156,7 @@ export default function AttendancePage() {
       const data = await api.get<AttendanceResponse>('/attendance', { params: { month: m } });
       setAtt(data);
       setUndoStack([]);
+      setDirtyCells({});
     } catch {
       message.error('考勤数据加载失败');
     } finally {
@@ -245,24 +301,9 @@ export default function AttendancePage() {
     });
   };
 
-  const persistCell = async (g: GroupKey, empId: string, date: string, cell: AttendanceCellData) => {
-    const payload = {
-      workerGroup: g,
-      empId,
-      empName: names[empId] || empId,
-      date,
-      status: cell.status,
-      hours: num(cell.hours),
-      report: num(cell.report),
-      remark: cell.remark || '',
-      orders: cell.orders || [],
-      manual: !!cell.manual,
-    };
-    const res = await api.put<any>('/attendance/cells', { month, cells: [payload] });
-    setAtt((prev) => (prev ? { ...prev, savedAt: res?.savedAt || prev.savedAt } : prev));
-  };
+  const cellKey = (g: GroupKey, empId: string, date: string) => `${g}|${empId}|${date}`;
 
-  const applyCell = async (
+  const applyCell = (
     g: GroupKey,
     empId: string,
     date: string,
@@ -274,14 +315,44 @@ export default function AttendancePage() {
     if (opts.pushUndo !== false) {
       setUndoStack((s) => [...s.slice(-19), { group: g, empId, date, prev }]);
     }
+    setDirtyCells((dirty) => ({
+      ...dirty,
+      [cellKey(g, empId, date)]: { group: g, empId, date, cell: next },
+    }));
+    if (opts.success) message.success(opts.success);
+    return true;
+  };
+
+  const saveAll = async () => {
+    if (!canEdit || savingAll) return;
+    const entries = Object.values(dirtyCells);
+    if (!entries.length) {
+      message.info('当前没有需要保存的修改');
+      return;
+    }
+    setSavingAll(true);
     try {
-      await persistCell(g, empId, date, next);
-      if (opts.success) message.success(opts.success);
-      return true;
+      const cells = entries.map(({ group: g, empId, date, cell }) => ({
+        workerGroup: g,
+        empId,
+        empName: names[empId] || empId,
+        date,
+        status: cell.status,
+        hours: num(cell.hours),
+        report: num(cell.report),
+        remark: cell.remark || '',
+        orders: cell.orders || [],
+        manual: !!cell.manual,
+      }));
+      const res = await api.put<any>('/attendance/cells', { month, cells });
+      setAtt((prev) => (prev ? { ...prev, savedAt: res?.savedAt || prev.savedAt } : prev));
+      setDirtyCells({});
+      setUndoStack([]);
+      message.success(`考勤已保存，共提交 ${entries.length} 处修改`);
     } catch {
-      updateLocalCell(g, empId, date, prev);
-      message.error('保存失败，请检查网络后重试');
-      return false;
+      message.error('考勤保存失败，请检查网络后重试');
+    } finally {
+      setSavingAll(false);
     }
   };
 
@@ -348,10 +419,9 @@ export default function AttendancePage() {
       remark: (draft.remark || '').trim(),
       manual: true,
     };
-    setDraftSaving(true);
-    const ok = await applyCell(g, drawer.empId, drawer.date, next, { success: '考勤已保存' });
-    setDraftSaving(false);
-    if (ok) setDrawer(null);
+    applyCell(g, drawer.empId, drawer.date, next);
+    setDrawer(null);
+    message.success('已修改，请点击“保存考勤”提交');
   };
 
   const clearDraft = async () => {
@@ -365,25 +435,23 @@ export default function AttendancePage() {
       remark: '',
       manual: true,
     };
-    setDraftSaving(true);
-    const ok = await applyCell(g, drawer.empId, drawer.date, next, { success: '该格已清空' });
-    setDraftSaving(false);
-    if (ok) setDrawer(null);
+    applyCell(g, drawer.empId, drawer.date, next);
+    setDrawer(null);
+    message.success('该格已清空，请点击“保存考勤”提交');
   };
 
   const undoLast = async () => {
     if (!undoStack.length) return;
     const last = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
-    const current = getCellFrom(att, last.group, last.empId, last.date);
     updateLocalCell(last.group, last.empId, last.date, last.prev);
-    try {
-      await persistCell(last.group, last.empId, last.date, last.prev);
-      message.success('已撤销上一步');
-    } catch {
-      updateLocalCell(last.group, last.empId, last.date, current);
-      message.error('撤销失败，请重试');
-    }
+    setDirtyCells((dirty) => ({
+      ...dirty,
+      [cellKey(last.group, last.empId, last.date)]: {
+        group: last.group, empId: last.empId, date: last.date, cell: last.prev,
+      },
+    }));
+    message.success('已撤销上一步');
   };
 
   const saveStd = async () => {
@@ -406,7 +474,7 @@ export default function AttendancePage() {
     }
   };
 
-  const syncFeishu = async () => {
+  const runSyncFeishu = async () => {
     setSyncing(true);
     try {
       const res = await api.post<any>('/attendance/sync-feishu', { month });
@@ -417,6 +485,18 @@ export default function AttendancePage() {
     } finally {
       setSyncing(false);
     }
+  };
+
+  const syncFeishu = async () => {
+    if (dirtyCount > 0) {
+      await askLeave(
+        '同步飞书报工会刷新考勤数据，将丢失尚未保存的考勤修改，是否继续？',
+        '放弃修改并同步',
+        async () => { setDirtyCells({}); setUndoStack([]); await runSyncFeishu(); },
+      );
+      return;
+    }
+    await runSyncFeishu();
   };
 
   const openAnomalies = async () => {
@@ -432,21 +512,57 @@ export default function AttendancePage() {
     }
   };
 
-  const switchGroup = (g: GroupKey) => {
+  const switchGroup = async (g: GroupKey) => {
     if (g === group) return;
-    setGroup(g);
-    setSearch('');
-    setStatusFilter('all');
-    setEmpFilter('all');
-    setUndoStack([]);
-    setDrawer(null);
+    const applySwitch = async () => {
+      setGroup(g);
+      setSearch('');
+      setStatusFilter('all');
+      setEmpFilter('all');
+      setUndoStack([]);
+      setDrawer(null);
+      if (dirtyCount > 0) await load(month);
+    };
+    if (dirtyCount > 0) {
+      await askLeave(
+        '切换后将丢失尚未保存的考勤修改，是否继续？',
+        '放弃修改并切换',
+        async () => { setDirtyCells({}); await applySwitch(); },
+      );
+      return;
+    }
+    await applySwitch();
   };
 
-  const changeMonth = (m: string) => {
-    setMonth(m);
-    setUndoStack([]);
-    setDrawer(null);
-    load(m);
+  const changeMonth = async (m: string) => {
+    if (m === month) return;
+    const applyMonth = async () => {
+      setMonth(m);
+      setUndoStack([]);
+      setDrawer(null);
+      await load(m);
+    };
+    if (dirtyCount > 0) {
+      await askLeave(
+        '切换月份后将丢失尚未保存的修改，是否继续？',
+        '放弃修改并切换',
+        async () => { setDirtyCells({}); await applyMonth(); },
+      );
+      return;
+    }
+    await applyMonth();
+  };
+
+  const refreshWithGuard = async () => {
+    if (dirtyCount > 0) {
+      await askLeave(
+        '刷新将丢失尚未保存的考勤修改，是否继续？',
+        '放弃修改并刷新',
+        async () => { setDirtyCells({}); setUndoStack([]); await load(); },
+      );
+      return;
+    }
+    await load();
   };
 
   const renderCell = (empId: string, day: number) => {
@@ -773,7 +889,10 @@ export default function AttendancePage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <Button className="attp-refresh" shape="circle" icon={<ReloadOutlined />} loading={loading} onClick={() => load()} />
+          <Button className="attp-save-all" type="primary" icon={<SaveOutlined />} loading={savingAll} disabled={!canEdit || !dirtyCount || savingAll} onClick={saveAll}>
+            {dirtyCount ? `保存考勤（${dirtyCount}）` : '保存考勤'}
+          </Button>
+          <Button className="attp-refresh" shape="circle" icon={<ReloadOutlined />} loading={loading} onClick={refreshWithGuard} />
         </div>
       </div>
 
@@ -817,7 +936,10 @@ export default function AttendancePage() {
       <div className="attp-card">
         <div className="attp-card-head">
           <div className="attp-card-title">
-            <h2>{GROUP_META[group].label} · 考勤明细</h2>
+            <h2>
+              {GROUP_META[group].label} · 考勤明细
+              {dirtyCount > 0 && <span className="attp-dirty-flag"><i />有未保存修改 · {dirtyCount} 处</span>}
+            </h2>
             <p>
               {GROUP_META[group].label} {empIdsAll.length} 人 · {dayjs(`${month}-01`).format('YYYY年M月')} · 当前显示 {filteredEmpIds.length} 人 · 上次保存 {att?.savedAt || '—'}
             </p>
@@ -985,7 +1107,7 @@ export default function AttendancePage() {
               {STATUS_META[key].label}
             </span>
           ))}
-          <span className="attp-legend-note">单元格数值：出勤工时 · 右上角小点表示报工异常或备注 · 修改即自动保存</span>
+          <span className="attp-legend-note">单元格数值：出勤工时 · 右上角小点表示报工异常或备注 · 修改后请点击“保存考勤”提交</span>
         </div>
       </div>
 
@@ -1022,6 +1144,28 @@ export default function AttendancePage() {
           ]}
         />
       </Drawer>
+
+      <Modal
+        open={!!leavePrompt}
+        onCancel={cancelLeave}
+        width={468}
+        centered
+        closable={false}
+        footer={null}
+        maskClosable={false}
+        className="attp-leave-modal"
+        rootClassName="attp-modal-root attp-leave-root"
+      >
+        <div className="attp-leave-box">
+          <div className="attp-leave-icon"><WarningOutlined /></div>
+          <h3>当前考勤有未保存的修改</h3>
+          <p>{leavePrompt?.text || '离开页面将丢失尚未保存的考勤修改，是否继续离开？'}</p>
+          <div className="attp-leave-actions">
+            <button type="button" className="attp-leave-cancel" onClick={cancelLeave}>取消</button>
+            <button type="button" className="attp-leave-confirm" onClick={confirmLeave}>{leavePrompt?.confirmText || '放弃修改并离开'}</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { useAuth, ROLE_LABEL } from '../auth';
 import { api } from '../api/client';
 import { useIsMobile } from '../mobile/useIsMobile';
 import MobileShell from '../mobile/MobileShell';
+import { confirmNavigation } from '../utils/navigationGuard';
 
 const { Header, Sider, Content } = Layout;
 const { useBreakpoint } = Grid;
@@ -51,7 +52,10 @@ function DesktopLayout() {
           key: 'report-group',
           icon: <BarChartOutlined />,
           label: '生产报表',
-          onTitleClick: () => navigate('/reports'),
+          onTitleClick: async () => {
+            if (location.pathname === '/reports') return;
+            if (await confirmNavigation()) navigate('/reports');
+          },
           children: [
             { key: '/worklogs', icon: <FormOutlined />, label: '报工记录' },
           ],
@@ -99,7 +103,10 @@ function DesktopLayout() {
           openKeys={openKeys}
           onOpenChange={(keys) => setOpenKeys(keys as string[])}
           items={menuItems}
-          onClick={({ key }) => navigate(key)}
+          onClick={async ({ key }) => {
+            if (key === location.pathname) return;
+            if (await confirmNavigation()) navigate(key);
+          }}
           style={{ borderInlineEnd: 0, marginTop: 10 }}
         />
         <div style={{ position: 'absolute', bottom: 12, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,.38)', fontSize: 11 }}>
@@ -124,7 +131,7 @@ function DesktopLayout() {
                 items: [
                   { key: 'role', label: `角色：${ROLE_LABEL[user?.role || ''] || user?.role}`, disabled: true },
                   { type: 'divider' },
-                  { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => { logout(); navigate('/login'); } },
+                  { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: async () => { if (await confirmNavigation()) { logout(); navigate('/login'); } } },
                 ],
               }}
             >

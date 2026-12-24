@@ -124,6 +124,19 @@
   box-shadow: none;
 }
 .attp-refresh.ant-btn:hover { color: #36558f !important; border-color: #c8b898 !important; background: #fffaf0 !important; }
+.attp-save-all.ant-btn {
+  height: 44px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 13px;
+  background: #37558f;
+  box-shadow: 0 5px 14px rgba(55, 85, 143, .22);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.attp-save-all.ant-btn:hover:not(:disabled) { background: #2e497e !important; }
+.attp-save-all.ant-btn:disabled { background: #e4ded1 !important; color: #9a917f !important; box-shadow: none; }
 
 /* ---------- 同步条 ---------- */
 .attp-sync-bar {
@@ -276,6 +289,28 @@ button.attp-metric .anticon {
   font-weight: 800;
   letter-spacing: .2px;
   line-height: 1.3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.attp-dirty-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f8ecd9;
+  color: #a36314;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.attp-dirty-flag i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d5841f;
 }
 .attp-card-title p {
   margin: 6px 0 0;
@@ -1037,6 +1072,71 @@ button.attp-metric .anticon {
 .attp-save-btn:hover:not(:disabled) { background: #2e497e; }
 .attp-save-btn:active:not(:disabled) { transform: translateY(1px); }
 .attp-save-btn:disabled { opacity: .62; cursor: default; box-shadow: none; }
+
+/* ---------- 未保存离开提示 ---------- */
+.attp-leave-root .ant-modal { width: 468px !important; max-width: calc(100vw - 28px); }
+.attp-leave-root .ant-modal-content {
+  border-radius: 20px !important;
+  background: #fbf7ef !important;
+  box-shadow: 0 26px 70px rgba(34, 26, 15, .30), 0 0 0 1px rgba(255, 248, 234, .55) !important;
+}
+.attp-leave-box { padding: 28px 28px 20px; text-align: center; }
+.attp-leave-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 15px;
+  border-radius: 16px;
+  background: #f8e7e3;
+  color: #b64b3c;
+  font-size: 27px;
+}
+.attp-leave-box h3 {
+  margin: 0 0 9px;
+  color: #26374c;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: .3px;
+}
+.attp-leave-box p {
+  margin: 0;
+  color: #82796a;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+.attp-leave-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid #e8dfce;
+}
+.attp-leave-actions button {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, transform .12s;
+}
+.attp-leave-actions button:active { transform: translateY(1px); }
+.attp-leave-cancel {
+  border: 1px solid #dcd2bf;
+  background: #fffaf2;
+  color: #5d594f;
+}
+.attp-leave-cancel:hover { background: #f7f0e2; border-color: #cbbfa8; }
+.attp-leave-confirm {
+  border: 1px solid #d8c6a5;
+  background: #fffaf2;
+  color: #283c52;
+  box-shadow: 0 3px 10px rgba(86, 66, 32, .08);
+}
+.attp-leave-confirm:hover { background: #f7edda; border-color: #c5ad81; }
 
 /* ---------- 报工异常抽屉 ---------- */
 .attp-anomaly-tip {

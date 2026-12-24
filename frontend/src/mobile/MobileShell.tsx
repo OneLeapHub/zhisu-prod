@@ -8,6 +8,7 @@ import {
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../auth';
 import { api } from '../api/client';
+import { confirmNavigation } from '../utils/navigationGuard';
 
 const PAGE_TITLES: Record<string, string> = {
   '/dashboard': '工作台',
@@ -106,17 +107,19 @@ export default function MobileShell() {
   const activeKey = tabs.some((t) => t.key === location.pathname) ? location.pathname : '__more';
   const showSync = location.pathname === '/plans' || location.pathname === '/planning';
 
-  const onTab = (key: string) => {
+  const onTab = async (key: string) => {
     if (key === '__more') {
       setMoreOpen(true);
       return;
     }
-    navigate(key);
+    if (await confirmNavigation()) navigate(key);
   };
 
-  const go = (key: string) => {
-    setMoreOpen(false);
-    navigate(key);
+  const go = async (key: string) => {
+    if (await confirmNavigation()) {
+      setMoreOpen(false);
+      navigate(key);
+    }
   };
 
   const doSync = async () => {
@@ -176,7 +179,7 @@ export default function MobileShell() {
     <div className="m-app">
       <header className="m-header">
         <div className="m-header-in">
-          <div className="m-brand" onClick={() => navigate('/dashboard')}>
+          <div className="m-brand" onClick={async () => { if (await confirmNavigation()) navigate('/dashboard'); }}>
             <span className="m-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z" />
@@ -264,7 +267,8 @@ export default function MobileShell() {
           <button
             type="button"
             className="m-logout"
-            onClick={() => {
+            onClick={async () => {
+              if (!(await confirmNavigation())) return;
               setMoreOpen(false);
               logout();
               navigate('/login');
