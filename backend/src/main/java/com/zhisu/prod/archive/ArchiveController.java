@@ -50,8 +50,9 @@ public class ArchiveController {
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<JsonNode> detail(@PathVariable Long id) {
-        ArchiveRecord r = mapper.selectById(id);
+    public ApiResponse<JsonNode> detail(@PathVariable String id,
+                                        @RequestParam(required = false) String seg) {
+        ArchiveRecord r = resolve(id, seg);
         if (r == null) throw new BusinessException(404, "档案不存在");
         try {
             return ApiResponse.ok(objectMapper.readTree(r.getPayload()));
@@ -93,14 +94,24 @@ public class ArchiveController {
     }
 
     @GetMapping("/{id}/changes")
-    public ApiResponse<JsonNode> changes(@PathVariable Long id) {
-        ArchiveRecord r = mapper.selectById(id);
+    public ApiResponse<JsonNode> changes(@PathVariable String id) {
+        ArchiveRecord r = resolve(id, null);
         if (r == null) throw new BusinessException(404, "档案不存在");
         try {
             return ApiResponse.ok(objectMapper.readTree(r.getPayload()).path("changes"));
         } catch (Exception e) {
             throw new BusinessException("档案内容解析失败");
         }
+    }
+
+    private ArchiveRecord resolve(String id, String seg) {
+        if (id != null && id.chars().allMatch(Character::isDigit)) {
+            ArchiveRecord byId = mapper.selectById(Long.valueOf(id));
+            if (byId != null) return byId;
+        }
+        var query = Wrappers.<ArchiveRecord>lambdaQuery().eq(ArchiveRecord::getBizId, id).last("LIMIT 1");
+        if (seg != null && !seg.isBlank()) query.eq(ArchiveRecord::getSeg, seg);
+        return mapper.selectOne(query);
     }
 
     @PostMapping("/sync")

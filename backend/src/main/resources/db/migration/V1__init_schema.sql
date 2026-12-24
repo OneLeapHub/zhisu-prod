@@ -85,8 +85,7 @@ CREATE TABLE IF NOT EXISTS production_plan (
   deleted TINYINT NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_plan_date (plan_date),
-  UNIQUE KEY uk_plan_no (plan_no)
+  UNIQUE KEY uk_plan_date (plan_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS plan_item (
@@ -142,7 +141,7 @@ CREATE TABLE IF NOT EXISTS production_report (
   report_date DATE NOT NULL,
   version INT NOT NULL DEFAULT 1,
   status VARCHAR(32) NOT NULL DEFAULT '草稿',
-  rows JSON NOT NULL,
+  report_rows JSON NOT NULL,
   published_at DATETIME,
   published_by VARCHAR(64),
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

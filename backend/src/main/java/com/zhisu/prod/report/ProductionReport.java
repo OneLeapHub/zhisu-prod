@@ -16,7 +16,7 @@ public class ProductionReport {
     private LocalDate reportDate;
     private Integer version;
     private String status;
-    private String rows;
+    private String reportRows;
     private LocalDateTime publishedAt;
     private String publishedBy;
     private LocalDateTime updatedAt;

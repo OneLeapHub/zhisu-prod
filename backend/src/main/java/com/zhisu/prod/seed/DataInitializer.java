@@ -210,7 +210,7 @@ public class DataInitializer implements ApplicationRunner {
             report.setReportDate(LocalDate.parse(d));
             report.setVersion(1);
             report.setStatus(d.equals(today) ? "已发布" : "已归档");
-            report.setRows(rowsJson);
+            report.setReportRows(rowsJson);
             if (d.equals(today)) {
                 report.setPublishedAt(LocalDateTime.now());
                 report.setPublishedBy("刘美玲");
@@ -222,7 +222,7 @@ public class DataInitializer implements ApplicationRunner {
             report.setReportDate(LocalDate.parse(today));
             report.setVersion(1);
             report.setStatus("已发布");
-            report.setRows(rowsJson);
+            report.setReportRows(rowsJson);
             report.setPublishedAt(LocalDateTime.now());
             report.setPublishedBy("刘美玲");
             reportMapper.insert(report);

@@ -114,7 +114,7 @@ public class ReportController {
             String json = objectMapper.writeValueAsString(rows);
             ProductionReport latest = latest(date);
             if (latest != null && "草稿".equals(latest.getStatus())) {
-                latest.setRows(json);
+                latest.setReportRows(json);
                 mapper.updateById(latest);
                 return latest;
             }
@@ -123,7 +123,7 @@ public class ReportController {
             report.setReportDate(date);
             report.setVersion(version);
             report.setStatus("草稿");
-            report.setRows(json);
+            report.setReportRows(json);
             mapper.insert(report);
             return report;
         } catch (Exception e) {
@@ -147,7 +147,7 @@ public class ReportController {
         view.put("publishedBy", r.getPublishedBy());
         view.put("updatedAt", r.getUpdatedAt());
         try {
-            view.put("rows", objectMapper.readTree(r.getRows()));
+            view.put("rows", objectMapper.readTree(r.getReportRows()));
         } catch (Exception e) {
             view.put("rows", List.of());
         }
