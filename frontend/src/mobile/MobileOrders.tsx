@@ -9,11 +9,14 @@ import type { WorkOrder } from '../types';
 import { num } from '../utils/format';
 
 const STATUS_FILTERS = ['全部', '待开工', '生产中', '已完工'];
+const ORDER_TYPES = ['全部', '工单', '桶单'] as const;
+const isBucketOrder = (row: WorkOrder) => String(row.name || '').includes('桶');
 
 export default function MobileOrders() {
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('全部');
+  const [orderType, setOrderType] = useState<(typeof ORDER_TYPES)[number]>('全部');
   const [keyword, setKeyword] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -41,11 +44,16 @@ export default function MobileOrders() {
 
   useEffect(() => { load(); }, []);
 
+  const filteredRows = useMemo(() => rows.filter((r) => {
+    if (orderType === '全部') return true;
+    return orderType === '桶单' ? isBucketOrder(r) : !isBucketOrder(r);
+  }), [rows, orderType]);
+
   const counts = useMemo(() => ({
-    waiting: rows.filter((r) => r.status === '待开工').length,
-    producing: rows.filter((r) => r.status === '生产中').length,
-    finished: rows.filter((r) => r.status === '已完工').length,
-  }), [rows]);
+    waiting: filteredRows.filter((r) => r.status === '待开工').length,
+    producing: filteredRows.filter((r) => r.status === '生产中').length,
+    finished: filteredRows.filter((r) => r.status === '已完工').length,
+  }), [filteredRows]);
 
   const startOrder = async (row: WorkOrder) => {
     await api.post(`/work-orders/${row.id}/start`);
@@ -126,6 +134,19 @@ export default function MobileOrders() {
       </div>
 
       <div className="m-pill-filter">
+        {ORDER_TYPES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={orderType === t ? 'active' : ''}
+            onClick={() => setOrderType(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      <div className="m-pill-filter">
         {STATUS_FILTERS.map((s) => (
           <button
             key={s}
@@ -148,7 +169,7 @@ export default function MobileOrders() {
       </div>
 
       <Spin spinning={loading}>
-        {rows.length === 0 ? (
+        {filteredRows.length === 0 ? (
           <div className="m-empty">
             <div className="m-empty-icon"><ProfileOutlined /></div>
             <div className="m-empty-title">暂无工单</div>
@@ -156,7 +177,7 @@ export default function MobileOrders() {
           </div>
         ) : (
           <div className="m-card-list">
-            {rows.map((row) => {
+            {filteredRows.map((row) => {
               const pct = row.reqQty > 0 ? Math.min(100, Math.round((num(row.doneQty) / num(row.reqQty)) * 100)) : 0;
               return (
                 <article className="m-order-card" key={row.id || row.orderNo}>

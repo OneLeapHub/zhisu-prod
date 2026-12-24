@@ -11,6 +11,8 @@ import type { WorkOrder } from '../types';
 import { exportExcel, fmtDate, num } from '../utils/format';
 
 const STATUS_COLOR: Record<string, string> = { 待开工: 'default', 生产中: 'blue', 已完工: 'green' };
+const ORDER_TYPES = ['全部', '工单', '桶单'] as const;
+const isBucketOrder = (row: WorkOrder) => String(row.name || '').includes('桶');
 
 export default function OrdersPage() {
   const { hasRole } = useAuth();
@@ -18,6 +20,7 @@ export default function OrdersPage() {
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('全部');
+  const [orderType, setOrderType] = useState<(typeof ORDER_TYPES)[number]>('全部');
   const [keyword, setKeyword] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -44,6 +47,11 @@ export default function OrdersPage() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const filteredRows = rows.filter((r) => {
+    if (orderType === '全部') return true;
+    return orderType === '桶单' ? isBucketOrder(r) : !isBucketOrder(r);
+  });
 
   const openCreate = () => {
     setEditing(null);
@@ -121,8 +129,8 @@ export default function OrdersPage() {
   };
 
   const doExport = () => {
-    if (!rows.length) return message.info('暂无工单可导出');
-    exportExcel(rows.map((r) => ({
+    if (!filteredRows.length) return message.info('暂无工单可导出');
+    exportExcel(filteredRows.map((r) => ({
       工单号: r.orderNo, 客户: r.customer, 产品名称: r.name, 型号: r.model, 原料: r.material,
       模具: r.mold, 订单日期: r.orderDate, 需求数量: r.reqQty, 已完工数量: r.doneQty,
       开工日期: r.startDate, 完工日期: r.finishDate, 状态: r.status, 销售: r.sales, 工艺: r.process, 备注: r.remark, 计划备注: r.planRemark,
@@ -145,15 +153,26 @@ export default function OrdersPage() {
             onChange={(e) => setKeyword(e.target.value)}
             onSearch={(v) => load(statusFilter, v)}
           />
-          <Segmented
-            value={statusFilter}
-            options={['全部', '待开工', '生产中', '已完工']}
-            onChange={(v) => {
-              const s = String(v);
-              setStatusFilter(s);
-              load(s, keyword);
-            }}
-          />
+          <Space size={6}>
+            <span style={{ color: '#647987', fontSize: 12 }}>类型</span>
+            <Segmented
+              value={orderType}
+              options={[...ORDER_TYPES]}
+              onChange={(v) => setOrderType(String(v) as (typeof ORDER_TYPES)[number])}
+            />
+          </Space>
+          <Space size={6}>
+            <span style={{ color: '#647987', fontSize: 12 }}>状态</span>
+            <Segmented
+              value={statusFilter}
+              options={['全部', '待开工', '生产中', '已完工']}
+              onChange={(v) => {
+                const s = String(v);
+                setStatusFilter(s);
+                load(s, keyword);
+              }}
+            />
+          </Space>
           <Button icon={<ReloadOutlined />} onClick={() => load()} loading={loading}>刷新</Button>
           <Button icon={<DownloadOutlined />} onClick={doExport}>导出 Excel</Button>
           {canEdit && <Button icon={<SyncOutlined />} onClick={syncOrders} loading={syncing}>同步工单</Button>}
@@ -163,18 +182,18 @@ export default function OrdersPage() {
 
       <div className="panel">
         <div className="panel-title">
-          <span>工单列表（{rows.length} 条）</span>
+          <span>工单列表（{filteredRows.length} 条）</span>
           <Space size={14}>
-            <Tag color="default">待开工 {rows.filter((r) => r.status === '待开工').length}</Tag>
-            <Tag color="blue">生产中 {rows.filter((r) => r.status === '生产中').length}</Tag>
-            <Tag color="green">已完工 {rows.filter((r) => r.status === '已完工').length}</Tag>
+            <Tag color="default">待开工 {filteredRows.filter((r) => r.status === '待开工').length}</Tag>
+            <Tag color="blue">生产中 {filteredRows.filter((r) => r.status === '生产中').length}</Tag>
+            <Tag color="green">已完工 {filteredRows.filter((r) => r.status === '已完工').length}</Tag>
           </Space>
         </div>
         <Table<WorkOrder>
           rowKey="id"
           size="small"
           loading={loading}
-          dataSource={rows}
+          dataSource={filteredRows}
           pagination={{ pageSize: 12, size: 'small', showSizeChanger: false }}
           locale={{ emptyText: <Empty description="暂无工单" /> }}
           scroll={{ x: 1620 }}
