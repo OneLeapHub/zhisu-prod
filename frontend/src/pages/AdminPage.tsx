@@ -188,7 +188,6 @@ export default function AdminPage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
 
   const [feishuConfig, setFeishuConfig] = useState<FeishuConfig | null>(null);
-  const [feishuMeta, setFeishuMeta] = useState<any>(null);
   const [feishuForm, setFeishuForm] = useState({ appId: '', appSecret: '', appToken: '', tableId: '', tableName: '注塑工作明细' });
   const [feishuTables, setFeishuTables] = useState<FeishuTableOption[]>([]);
   const [feishuViews, setFeishuViews] = useState<FeishuView[]>([]);
@@ -230,9 +229,6 @@ export default function AdminPage() {
         tableName: fc?.tableName || '注塑工作明细',
       });
       setFeishuRecords(fr || { total: 0, columns: [], rows: [] });
-      api.get('/auth/feishu/meta', { params: { origin: window.location.origin } })
-        .then((meta) => setFeishuMeta(meta))
-        .catch(() => undefined);
     } finally {
       setLoading(false);
     }
@@ -412,6 +408,7 @@ export default function AdminPage() {
   const saveFeishu = async (silent = false) => {
     if (!feishuForm.appId.trim()) { message.warning('请填写飞书 App ID'); return null; }
     if (!feishuForm.appSecret.trim() && !feishuConfig?.appSecretConfigured) { message.warning('请填写飞书 App Secret'); return null; }
+    if (!feishuForm.appToken.trim()) { message.warning('请粘贴多维表格链接或 app_token'); return null; }
     setFeishuSaving(true);
     try {
       const cfg = await api.put<FeishuConfig>('/admin/feishu/config', feishuPayload());
@@ -436,10 +433,6 @@ export default function AdminPage() {
     try {
       const cfg = await saveFeishu(true);
       if (!cfg) return;
-      if (!feishuForm.appToken.trim() && !cfg.appToken) {
-        message.warning('请先填写多维表格链接后再读取');
-        return;
-      }
       const res = await api.post<any>('/admin/feishu/sync', {
         tableId: feishuForm.tableId || cfg.tableId,
         tableName: feishuForm.tableName || cfg.tableName,
@@ -860,14 +853,6 @@ export default function AdminPage() {
                   </Space>
                 </div>
               )}
-
-              <div className="admin-feishu-tips">
-                <b>飞书账号授权登录配置（必填）</b>
-                <span>当前状态：<b style={{ color: feishuMeta?.configured ? '#389e0d' : '#d4380d' }}>{feishuMeta?.configured ? '飞书登录已配置' : '尚未配置飞书登录'}</b></span>
-                <span>1. 在飞书开放平台创建企业自建应用，开通「网页授权」/ 获取用户基本身份权限。</span>
-                <span>2. 在「安全设置 → 重定向 URL」添加：<b>{feishuMeta?.redirectUri || `${window.location.origin}/api/v1/auth/feishu/callback`}</b></span>
-                <span>3. 把飞书应用的 App ID、App Secret 填到上方并点「保存配置」（不填多维表格链接也可以保存，用于登录）。</span>
-              </div>
 
               <div className="admin-feishu-tips">
                 <b>接入步骤</b>
