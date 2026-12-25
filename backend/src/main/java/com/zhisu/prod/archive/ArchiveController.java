@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
+import com.zhisu.prod.integration.FeishuEmployeeArchiveService;
+import com.zhisu.prod.integration.HubClient;
 import com.zhisu.prod.sync.SyncLog;
 import com.zhisu.prod.sync.SyncLogMapper;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/archives")
@@ -24,6 +27,7 @@ public class ArchiveController {
     private final ArchiveRecordMapper mapper;
     private final SyncLogMapper syncLogMapper;
     private final ObjectMapper objectMapper;
+    private final FeishuEmployeeArchiveService feishuEmployeeArchiveService;
 
     @GetMapping
     public ApiResponse<List<JsonNode>> list(@RequestParam(defaultValue = "person") String seg,
@@ -116,8 +120,15 @@ public class ArchiveController {
 
     @PostMapping("/sync")
     @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
-    @Transactional
-    public ApiResponse<SyncLog> sync(@RequestParam(defaultValue = "person") String type) {
+    public ApiResponse<Map<String, Object>> sync(@RequestParam(defaultValue = "person") String type) {
+        if (FeishuEmployeeArchiveService.SEG.equals(type)) {
+            // 人员档案：从集成中心拉取飞书员工（集成中心每日 24:00 从飞书同步组织成员）
+            try {
+                return ApiResponse.ok(feishuEmployeeArchiveService.pullFromHub());
+            } catch (HubClient.HubApiException e) {
+                throw new BusinessException(e.getStatus(), e.getBizCode(), e.getMessage());
+            }
+        }
         SyncLog log = new SyncLog();
         log.setSource("ARCHIVE");
         log.setDirection("pull");
@@ -129,6 +140,6 @@ public class ArchiveController {
         log.setStartedAt(LocalDateTime.now());
         log.setFinishedAt(LocalDateTime.now());
         syncLogMapper.insert(log);
-        return ApiResponse.ok(log);
+        return ApiResponse.ok(Map.of("message", log.getMessage(), "total", count, "syncLogId", log.getId()));
     }
 }

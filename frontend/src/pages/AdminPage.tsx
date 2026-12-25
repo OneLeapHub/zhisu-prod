@@ -91,7 +91,42 @@ interface FeishuRecords {
 
 interface FeishuTableOption { tableId: string; name: string }
 
-type TabKey = 'users' | 'roles' | 'settings' | 'logs' | 'feishu';
+interface HubEmployee {
+  identityKey: string;
+  displayName: string;
+  department: string;
+  title: string;
+  globalRole: string;
+  role: string | null;
+  roleLabel: string;
+  standingDeveloper: boolean;
+  standingGrant: boolean;
+  status: string;
+  active: boolean;
+  lastLoginAt: string;
+  updatedAt: string;
+}
+
+interface HubSummary {
+  total: number;
+  active: number;
+  lastSyncAt: string;
+  employeeLastSyncAt: string;
+  employeeLastSyncMessage: string;
+  lastReportedAt: string;
+  lastReportAccepted: string;
+}
+
+const GLOBAL_ROLE_LABEL: Record<string, string> = {
+  platform_admin_super: '平台超级管理员',
+  platform_admin_onlyview: '平台只读观察员',
+  platform_developer: '平台开发者',
+  platform_admin: '平台管理员',
+};
+
+const HUB_ROLE_OPTIONS = ['SUPERVISOR', 'STAT', 'MANAGER', 'ADMIN', 'EMPLOYEE', 'VIEWER'];
+
+type TabKey = 'users' | 'roles' | 'settings' | 'logs' | 'feishu' | 'hub';
 
 const ROLE_CARDS = [
   {
@@ -200,6 +235,55 @@ export default function AdminPage() {
   const [feishuSyncing, setFeishuSyncing] = useState(false);
   const [feishuKeyword, setFeishuKeyword] = useState('');
 
+  const [hubEmployees, setHubEmployees] = useState<HubEmployee[]>([]);
+  const [hubSummary, setHubSummary] = useState<HubSummary | null>(null);
+  const [hubSyncing, setHubSyncing] = useState(false);
+  const [hubReporting, setHubReporting] = useState(false);
+  const [hubRoleSaving, setHubRoleSaving] = useState('');
+
+  const loadHub = async () => {
+    const [emps, sum] = await Promise.all([
+      api.get<HubEmployee[]>('/admin/integration-identities'),
+      api.get<HubSummary>('/admin/integration-identities/summary'),
+    ]);
+    setHubEmployees(emps || []);
+    setHubSummary(sum || null);
+  };
+
+  const syncHubEmployees = async () => {
+    setHubSyncing(true);
+    try {
+      const res = await api.post<any>('/admin/integration-identities/sync');
+      const emp = res?.feishuEmployees;
+      message.success(emp?.message || `已从集成中心拉取 ${res?.accounts ?? 0} 位飞书员工`);
+      await loadHub();
+    } finally {
+      setHubSyncing(false);
+    }
+  };
+
+  const reportHubRoles = async () => {
+    setHubReporting(true);
+    try {
+      const res = await api.post<any>('/admin/integration-identities/report');
+      message.success(`角色快照已重新回传，集成中心接收 ${res?.accepted ?? 0} 条`);
+      await loadHub();
+    } finally {
+      setHubReporting(false);
+    }
+  };
+
+  const changeHubRole = async (identityKey: string, role: string) => {
+    setHubRoleSaving(identityKey);
+    try {
+      const res = await api.put<any>('/admin/integration-identities/role', { identityKey, role });
+      message.success(`已设为「${ROLE_LABEL[role] || role}」并回传集成中心（accepted ${res?.accepted ?? 0}）`);
+      await loadHub();
+    } finally {
+      setHubRoleSaving('');
+    }
+  };
+
   const loadAll = async () => {
     setLoading(true);
     try {
@@ -229,6 +313,7 @@ export default function AdminPage() {
         tableName: fc?.tableName || '注塑工作明细',
       });
       setFeishuRecords(fr || { total: 0, columns: [], rows: [] });
+      await loadHub().catch(() => undefined);
     } finally {
       setLoading(false);
     }
@@ -476,6 +561,7 @@ export default function AdminPage() {
 
   const tabs: { key: TabKey; label: string; icon: React.ReactNode; count?: number }[] = [
     { key: 'users', label: '用户管理', icon: <TeamOutlined />, count: users.length },
+    { key: 'hub', label: '飞书员工', icon: <UserOutlined />, count: hubEmployees.length },
     { key: 'roles', label: '角色权限', icon: <SafetyCertificateOutlined /> },
     { key: 'settings', label: '系统参数', icon: <SettingOutlined /> },
     { key: 'feishu', label: '飞书集成', icon: <ApiOutlined />, count: feishuRecords.total || undefined },
@@ -635,6 +721,96 @@ export default function AdminPage() {
                     </Space>
                   ),
                 },
+              ]}
+            />
+          </div>
+        )}
+
+        {tab === 'hub' && (
+          <div className="admin-panel">
+            <div className="admin-panel-head">
+              <div>
+                <h2>飞书员工（集成中心）</h2>
+                <p>
+                  集成中心每日 24:00 从飞书同步组织成员，本系统按应用授权拉取与本应用相关的飞书员工
+                  （应用授权成员 + 管理员/观察者 + 已停用/离职账号），自动写入「基础档案 → 人员档案」，每日 02:00 自动同步。
+                </p>
+              </div>
+              <Space wrap>
+                <Button type="primary" icon={<CloudDownloadOutlined />} loading={hubSyncing} onClick={syncHubEmployees}>
+                  从集成中心拉取飞书员工
+                </Button>
+                <Button icon={<SyncOutlined />} loading={hubReporting} onClick={reportHubRoles}>
+                  重新回传角色
+                </Button>
+              </Space>
+            </div>
+            <div className="admin-feishu-meta" style={{ marginBottom: 12, display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13 }}>
+              <span>平台员工账号：<b>{hubSummary?.total ?? hubEmployees.length}</b> 个（启用 {hubSummary?.active ?? hubEmployees.filter((e) => e.active).length}）</span>
+              <span>上次拉取飞书员工：<b>{hubSummary?.employeeLastSyncAt || '—'}</b></span>
+              <span>上次角色回传：<b>{hubSummary?.lastReportedAt || '—'}</b>{hubSummary?.lastReportAccepted ? `（accepted ${hubSummary.lastReportAccepted}）` : ''}</span>
+            </div>
+            <Table
+              rowKey="identityKey"
+              size="middle"
+              pagination={{ pageSize: 10, hideOnSinglePage: true }}
+              dataSource={hubEmployees}
+              locale={{ emptyText: <Empty description="暂无飞书员工，点击右上角「从集成中心拉取飞书员工」" /> }}
+              columns={[
+                {
+                  title: '飞书员工',
+                  dataIndex: 'displayName',
+                  render: (_: any, e: HubEmployee) => (
+                    <div className="admin-user-cell">
+                      <span className="admin-avatar role-EMPLOYEE">{(e.displayName || e.identityKey).slice(0, 1)}</span>
+                      <div>
+                        <b>{e.displayName || e.identityKey}</b>
+                        <span>@{e.identityKey}</span>
+                      </div>
+                    </div>
+                  ),
+                },
+                { title: '部门', dataIndex: 'department', width: 140, render: (v: string) => v || '—' },
+                { title: '岗位', dataIndex: 'title', width: 130, render: (v: string) => v || '—' },
+                {
+                  title: '平台身份',
+                  dataIndex: 'globalRole',
+                  width: 150,
+                  render: (v: string, e: HubEmployee) => (
+                    <Space size={4} wrap>
+                      <span>{GLOBAL_ROLE_LABEL[v] || v || '—'}</span>
+                      {e.standingDeveloper && <Tag color="purple">开发者</Tag>}
+                      {e.standingGrant && <Tag color="blue">已授权</Tag>}
+                    </Space>
+                  ),
+                },
+                {
+                  title: '应用内角色',
+                  dataIndex: 'role',
+                  width: 160,
+                  render: (v: string | null, e: HubEmployee) => (
+                    <Select
+                      size="small"
+                      style={{ width: 132 }}
+                      value={v || undefined}
+                      placeholder="未分配"
+                      disabled={!e.active || hubRoleSaving === e.identityKey}
+                      loading={hubRoleSaving === e.identityKey}
+                      options={HUB_ROLE_OPTIONS.map((r) => ({ value: r, label: ROLE_LABEL[r] || r }))}
+                      onChange={(role) => changeHubRole(e.identityKey, role)}
+                    />
+                  ),
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  width: 96,
+                  render: (v: string, e: HubEmployee) => (
+                    <Tag color={e.active ? 'green' : 'red'}>{e.active ? '在职' : (v === 'inactive' ? '已停用' : v || '停用')}</Tag>
+                  ),
+                },
+                { title: '最近登录', dataIndex: 'lastLoginAt', width: 150, render: (v: string) => <span className="admin-muted">{v || '—'}</span> },
+                { title: '同步时间', dataIndex: 'updatedAt', width: 150, render: (v: string) => <span className="admin-muted">{v || '—'}</span> },
               ]}
             />
           </div>

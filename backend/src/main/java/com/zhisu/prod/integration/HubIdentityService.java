@@ -32,6 +32,7 @@ public class HubIdentityService {
     private final HubClient hubClient;
     private final IntegrationIdentityMapper identityMapper;
     private final SettingService settingService;
+    private final FeishuEmployeeArchiveService employeeArchiveService;
 
     public static String roleLabel(String role) {
         if (role == null) return "";
@@ -236,11 +237,15 @@ public class HubIdentityService {
         }
         // 触发 2：每日全量映射后回传
         int accepted = reportRoles();
+        // 同步把飞书员工数据写入「基础档案 → 人员档案」（同一次拉取的账号清单）
+        Map<String, Object> employeeSummary = employeeArchiveService.syncProfiles(remote.values(), now);
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("pageCount", pageCount);
         summary.put("accounts", remote.size());
         summary.put("removed", removed);
         summary.put("accepted", accepted);
+        summary.put("feishuEmployees", employeeSummary);
+        settingService.put("hubProfileLastSync", now.toString(), "集成中心每日画像同步时间");
         return summary;
     }
 
@@ -297,6 +302,23 @@ public class HubIdentityService {
         result.put("roleLabel", roleLabel(role));
         result.put("accepted", accepted);
         return result;
+    }
+
+    public Map<String, Object> identitySummary() {
+        List<IntegrationIdentity> rows = identityMapper.selectList(null);
+        int active = 0;
+        for (IntegrationIdentity i : rows) {
+            if (Integer.valueOf(1).equals(i.getActive())) active++;
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("total", rows.size());
+        summary.put("active", active);
+        summary.put("lastSyncAt", settingService.get("hubProfileLastSync", ""));
+        summary.put("employeeLastSyncAt", settingService.get("feishuEmployeeLastSync", ""));
+        summary.put("employeeLastSyncMessage", settingService.get("feishuEmployeeLastSyncMessage", ""));
+        summary.put("lastReportedAt", settingService.get("hubRoleReportedAt", ""));
+        summary.put("lastReportAccepted", settingService.get("hubRoleReportAccepted", ""));
+        return summary;
     }
 
     public List<Map<String, Object>> listIdentities() {

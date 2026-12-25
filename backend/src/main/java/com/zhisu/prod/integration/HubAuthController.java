@@ -59,6 +59,12 @@ public class HubAuthController {
         return ApiResponse.ok(identityService.listIdentities());
     }
 
+    @GetMapping("/api/v1/admin/integration-identities/summary")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<Map<String, Object>> summary() {
+        return ApiResponse.ok(identityService.identitySummary());
+    }
+
     @PutMapping("/api/v1/admin/integration-identities/role")
     @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Map<String, Object>> updateRole(@Valid @RequestBody RoleUpdateRequest req) {

@@ -30,6 +30,25 @@ interface FeishuConfig {
 interface FeishuRecords { total: number; columns: string[]; rows: { recordId: string; fields: Record<string, any> }[] }
 interface FeishuTableOption { tableId: string; name: string }
 
+interface HubEmployee {
+  identityKey: string; displayName: string; department: string; title: string;
+  globalRole: string; role: string | null; roleLabel: string;
+  standingDeveloper: boolean; standingGrant: boolean;
+  status: string; active: boolean; lastLoginAt: string; updatedAt: string;
+}
+interface HubSummary {
+  total: number; active: number; lastSyncAt: string;
+  employeeLastSyncAt: string; employeeLastSyncMessage: string;
+  lastReportedAt: string; lastReportAccepted: string;
+}
+const GLOBAL_ROLE_LABEL: Record<string, string> = {
+  platform_admin_super: '平台超级管理员',
+  platform_admin_onlyview: '平台只读观察员',
+  platform_developer: '平台开发者',
+  platform_admin: '平台管理员',
+};
+const HUB_ROLE_OPTIONS = ['SUPERVISOR', 'STAT', 'MANAGER', 'ADMIN', 'EMPLOYEE', 'VIEWER'];
+
 const feishuCellText = (v: any): string => {
   if (v === null || v === undefined) return '';
   if (Array.isArray(v)) return v.map(feishuCellText).filter(Boolean).join('、');
@@ -49,7 +68,7 @@ const feishuCellText = (v: any): string => {
 
 export default function MobileAdmin() {
   const { user: currentUser } = useAuth();
-  const [tab, setTab] = useState<'users' | 'settings' | 'feishu' | 'logs'>('users');
+  const [tab, setTab] = useState<'users' | 'hub' | 'settings' | 'feishu' | 'logs'>('users');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
@@ -76,6 +95,55 @@ export default function MobileAdmin() {
   const [feishuBusy, setFeishuBusy] = useState('');
   const [feishuKeyword, setFeishuKeyword] = useState('');
 
+  const [hubEmployees, setHubEmployees] = useState<HubEmployee[]>([]);
+  const [hubSummary, setHubSummary] = useState<HubSummary | null>(null);
+  const [hubSyncing, setHubSyncing] = useState(false);
+  const [hubReporting, setHubReporting] = useState(false);
+  const [hubRoleSaving, setHubRoleSaving] = useState('');
+
+  const loadHub = async () => {
+    const [emps, sum] = await Promise.all([
+      api.get<HubEmployee[]>('/admin/integration-identities'),
+      api.get<HubSummary>('/admin/integration-identities/summary'),
+    ]);
+    setHubEmployees(emps || []);
+    setHubSummary(sum || null);
+  };
+
+  const syncHubEmployees = async () => {
+    setHubSyncing(true);
+    try {
+      const res = await api.post<any>('/admin/integration-identities/sync');
+      const emp = res?.feishuEmployees;
+      message.success(emp?.message || `已从集成中心拉取 ${res?.accounts ?? 0} 位飞书员工`);
+      await loadHub();
+    } finally {
+      setHubSyncing(false);
+    }
+  };
+
+  const reportHubRoles = async () => {
+    setHubReporting(true);
+    try {
+      const res = await api.post<any>('/admin/integration-identities/report');
+      message.success(`角色快照已重新回传，集成中心接收 ${res?.accepted ?? 0} 条`);
+      await loadHub();
+    } finally {
+      setHubReporting(false);
+    }
+  };
+
+  const changeHubRole = async (identityKey: string, role: string) => {
+    setHubRoleSaving(identityKey);
+    try {
+      const res = await api.put<any>('/admin/integration-identities/role', { identityKey, role });
+      message.success(`已设为「${ROLE_LABEL[role] || role}」并回传集成中心`);
+      await loadHub();
+    } finally {
+      setHubRoleSaving('');
+    }
+  };
+
   const loadAll = async () => {
     setLoading(true);
     try {
@@ -99,6 +167,7 @@ export default function MobileAdmin() {
         tableId: fc?.tableId || '', tableName: fc?.tableName || '注塑报工明细',
       });
       setFeishuRecords(fr || { total: 0, columns: [], rows: [] });
+      await loadHub().catch(() => undefined);
     } finally {
       setLoading(false);
     }
@@ -313,6 +382,9 @@ export default function MobileAdmin() {
         <button type="button" className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>
           <TeamOutlined /> 用户管理
         </button>
+        <button type="button" className={tab === 'hub' ? 'active' : ''} onClick={() => setTab('hub')}>
+          <CloudDownloadOutlined /> 飞书员工
+        </button>
         <button type="button" className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
           <SettingOutlined /> 系统参数
         </button>
@@ -369,6 +441,62 @@ export default function MobileAdmin() {
               </div>
             )}
           </>
+        )}
+
+        {tab === 'hub' && (
+          <div className="m-admin-settings">
+            <div className="m-card m-admin-block">
+              <h3>飞书员工（集成中心）</h3>
+              <p className="m-admin-hint">
+                集成中心每日 24:00 从飞书同步组织成员，这里拉取与本应用相关的飞书员工并写入「基础档案 → 人员档案」，每日 02:00 自动同步。
+              </p>
+              <p className="m-admin-hint">
+                平台员工账号 {hubSummary?.total ?? hubEmployees.length} 个（启用 {hubSummary?.active ?? hubEmployees.filter((e) => e.active).length}）· 上次拉取 {hubSummary?.employeeLastSyncAt || '—'}
+              </p>
+              <div className="m-toolbar-row">
+                <button type="button" className="m-primary-btn" disabled={hubSyncing} onClick={syncHubEmployees}>
+                  <CloudDownloadOutlined /> {hubSyncing ? '拉取中…' : '从集成中心拉取飞书员工'}
+                </button>
+                <button type="button" className="m-small-btn" disabled={hubReporting} onClick={reportHubRoles}>
+                  <SyncOutlined /> 重新回传角色
+                </button>
+              </div>
+            </div>
+            {hubEmployees.length === 0 ? (
+              <div className="m-empty">
+                <div className="m-empty-icon"><TeamOutlined /></div>
+                <div className="m-empty-title">暂无飞书员工</div>
+                <div className="m-empty-desc">点击「从集成中心拉取飞书员工」</div>
+              </div>
+            ) : (
+              <div className="m-admin-list">
+                {hubEmployees.map((e) => (
+                  <div key={e.identityKey} className="m-admin-user-card">
+                    <div className="m-admin-user-top">
+                      <span className="m-admin-avatar role-EMPLOYEE">{(e.displayName || e.identityKey).slice(0, 1)}</span>
+                      <div className="m-admin-user-main">
+                        <b>{e.displayName || e.identityKey}</b>
+                        <span>{GLOBAL_ROLE_LABEL[e.globalRole] || e.globalRole || '—'} · {e.department || '未填部门'}{e.title ? ` · ${e.title}` : ''}</span>
+                      </div>
+                      <span className={`m-admin-role ${e.active ? 'role-EMPLOYEE' : 'role-VIEWER'}`}>{e.active ? '在职' : '已停用'}</span>
+                    </div>
+                    <div className="m-admin-user-actions" style={{ alignItems: 'center' }}>
+                      <Select
+                        size="small"
+                        style={{ width: 132 }}
+                        value={e.role || undefined}
+                        placeholder="未分配角色"
+                        disabled={!e.active || hubRoleSaving === e.identityKey}
+                        options={HUB_ROLE_OPTIONS.map((r) => ({ value: r, label: ROLE_LABEL[r] || r }))}
+                        onChange={(role) => changeHubRole(e.identityKey, role)}
+                      />
+                      <span className="m-admin-hint">@{e.identityKey}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {tab === 'settings' && (

@@ -125,7 +125,11 @@ export default function ArchivesPage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">基础档案</h1>
-          <div className="page-sub">人员、包装、产品、设备主数据集中查询与同步，保留字段变更记录</div>
+          <div className="page-sub">
+            {seg === 'person'
+              ? '人员档案由集成中心从飞书同步（集成中心每日 24:00 同步飞书成员，本系统每日 02:00 自动拉取，也可点「同步档案」立即拉取）'
+              : '人员、包装、产品、设备主数据集中查询与同步，保留字段变更记录'}
+          </div>
         </div>
         <Space wrap>
           <Input.Search
