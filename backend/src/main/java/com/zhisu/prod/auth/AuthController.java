@@ -68,9 +68,9 @@ public class AuthController {
     public ApiResponse<Map<String, Object>> feishuAuthorizeUrl() {
         String base = hubBaseUrl == null ? "" : hubBaseUrl.trim();
         if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-        // 飞书账号授权登录统一在集成中心完成：未登录时集成中心自动进入登录页（使用飞书登录 → 飞书授权），
-        // 登录后在首页「我可以使用」点本应用卡片，由集成中心签发一次性票据并带 /#ticket= 打开本系统
-        String url = base.isBlank() ? "" : base + "/";
+        // 直接进入「集成中心 · 使用飞书登录」授权链路：未登录飞书时浏览器会跳到飞书授权页，
+        // 授权完成回到集成中心首页，点本应用卡片由集成中心签发一次性票据并带 /#ticket= 打开本系统
+        String url = base.isBlank() ? "" : base + "/api/v1/auth/feishu/start?next=%2F";
         return ApiResponse.ok(Map.of("url", url, "configured", !url.isBlank(),
                 "fallbackHint", "请前往集成中心，使用飞书账号授权登录后点击本应用卡片进入（由集成中心签发一次性票据）"));
     }

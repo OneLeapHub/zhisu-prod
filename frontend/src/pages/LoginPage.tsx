@@ -21,6 +21,10 @@ export default function LoginPage() {
     const fromQueryMsg = new URLSearchParams(window.location.search).get('ticketMessage');
     return fromSession || (fromQuery ? (fromQueryMsg || '登录票据无效、已使用或已过期，请从集成中心重新进入') : '');
   });
+  const localMode = new URLSearchParams(window.location.search).get('local') === '1';
+  const [autoTried, setAutoTried] = useState(() => {
+    try { return sessionStorage.getItem('feishuAutoTried') === '1'; } catch { return false; }
+  });
 
   React.useEffect(() => {
     if (token) {
@@ -55,7 +59,8 @@ export default function LoginPage() {
     try {
       const info = await api.get<any>('/auth/feishu/authorize-url');
       if (info?.configured && info?.url) {
-        message.loading('正在前往集成中心，请用飞书账号授权登录后点击本应用卡片进入', 2);
+        try { sessionStorage.setItem('feishuAutoTried', '1'); } catch { /* ignore */ }
+        message.loading('正在前往飞书授权登录…', 2);
         window.location.href = info.url;
       } else {
         message.info(info?.fallbackHint || '请前往集成中心，使用飞书账号授权登录后点击本应用卡片进入');
@@ -64,6 +69,15 @@ export default function LoginPage() {
       setFeishuLoading(false);
     }
   };
+
+  // 打开系统未登录 → 自动跳转飞书授权登录（经集成中心发起；一次会话只自动跳一次，避免死循环）
+  React.useEffect(() => {
+    if (token || ticketError || localMode || autoTried) return;
+    setAutoTried(true);
+    try { sessionStorage.setItem('feishuAutoTried', '1'); } catch { /* ignore */ }
+    feishuLogin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="login-page">
@@ -105,7 +119,17 @@ export default function LoginPage() {
           >
             飞书登录（通过集成中心）
           </Button>
-          <Divider plain style={{ fontSize: 12, color: '#8b9aa5', margin: '16px 0' }}>本地账号密码登录（兜底）</Divider>
+          <div style={{ textAlign: 'center', marginBottom: 4 }}>
+            <Button
+              type="link"
+              size="small"
+              onClick={() => { window.location.href = '/login?local=1'; }}
+              style={{ color: '#8b9aa5', fontSize: 12 }}
+            >
+              使用本地账号密码登录
+            </Button>
+          </div>
+          <Divider plain style={{ fontSize: 12, color: '#8b9aa5', margin: '12px 0' }}>本地账号密码登录（兜底）</Divider>
 
           <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ username: 'zhangwei', password: '123456' }}>
             <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>

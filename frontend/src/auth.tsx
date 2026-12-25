@@ -36,6 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     api.post('/auth/logout').catch(() => undefined);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    try { sessionStorage.removeItem('feishuAutoTried'); } catch { /* ignore */ }
     setToken(null);
     setUser(null);
   };
