@@ -6,6 +6,7 @@ import com.zhisu.prod.common.BusinessException;
 import com.zhisu.prod.config.JwtService;
 import com.zhisu.prod.integration.HubIdentityService;
 import com.zhisu.prod.integration.IntegrationIdentity;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
@@ -16,6 +17,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -27,9 +29,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final HubIdentityService hubIdentityService;
-
-    @Value("${app.hub.base-url:http://8.136.125.31:3100}")
-    private String hubBaseUrl;
+    private final FeishuOAuthService feishuOAuthService;
 
     @Data
     public static class LoginRequest {
@@ -42,6 +42,7 @@ public class AuthController {
     @Data
     public static class FeishuCallbackRequest {
         private String code;
+        private String state;
     }
 
     @PostMapping("/login")
@@ -64,19 +65,36 @@ public class AuthController {
         throw new BusinessException(401, "用户不存在或已停用");
     }
 
+    @GetMapping("/feishu/meta")
+    public ApiResponse<Map<String, Object>> feishuMeta(HttpServletRequest request,
+                                                       @RequestParam(required = false) String origin) {
+        return ApiResponse.ok(feishuOAuthService.meta(request, origin));
+    }
+
     @GetMapping("/feishu/authorize-url")
-    public ApiResponse<Map<String, Object>> feishuAuthorizeUrl() {
-        String base = hubBaseUrl == null ? "" : hubBaseUrl.trim();
-        if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-        String url = base.isBlank() ? "" : base + "/apps/injection-statistics-mes";
-        return ApiResponse.ok(Map.of("url", url, "configured", !url.isBlank(),
-                "fallbackHint", "请从集成中心首页应用入口进入，由集成中心签发票据完成飞书登录"));
+    public ApiResponse<Map<String, Object>> feishuAuthorizeUrl(HttpServletRequest request,
+                                                               @RequestParam(required = false) String origin) {
+        return ApiResponse.ok(feishuOAuthService.authorizeUrl(request, origin));
+    }
+
+    @GetMapping("/feishu/callback")
+    public ResponseEntity<Void> feishuCallbackPage(HttpServletRequest request,
+                                                   @RequestParam(required = false) String code,
+                                                   @RequestParam(required = false) String state,
+                                                   @RequestParam(required = false) String error,
+                                                   @RequestParam(name = "error_description", required = false) String errorDescription) {
+        String target = feishuOAuthService.callbackRedirect(code, state, error, errorDescription, request);
+        return ResponseEntity.status(302).location(URI.create(target)).build();
     }
 
     @PostMapping("/feishu/callback")
     public ApiResponse<Map<String, Object>> feishuCallback(@RequestBody(required = false) FeishuCallbackRequest req) {
-        // 身份与票据统一归集成中心，本系统不再提供飞书 OAuth 回调或本地兜底登录
-        throw new BusinessException(403, "请从集成中心应用入口使用一次性票据登录");
+        String code = req == null ? null : req.getCode();
+        String state = req == null ? null : req.getState();
+        SysUser user = feishuOAuthService.loginByCode(code, state);
+        Map<String, Object> result = buildLoginResult(user);
+        result.put("authMode", "FEISHU");
+        return ApiResponse.ok(result);
     }
 
     @PostMapping("/logout")

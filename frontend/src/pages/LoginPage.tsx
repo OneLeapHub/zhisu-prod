@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Form, Input, Button, message, Divider, Space, Tag } from 'antd';
 import { UserOutlined, LockOutlined, LoginOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
@@ -14,6 +14,8 @@ export default function LoginPage() {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [feishuLoading, setFeishuLoading] = useState(false);
+  const [feishuError, setFeishuError] = useState('');
+  const oauthHandled = useRef(false);
   const [ticketError] = useState(() => {
     const fromSession = sessionStorage.getItem('ticketLoginError');
     sessionStorage.removeItem('ticketLoginError');
@@ -40,6 +42,32 @@ export default function LoginPage() {
     navigate(target, { replace: true });
   };
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get('feishuError');
+    if (err) {
+      setFeishuError(err);
+      window.history.replaceState({}, '', '/login');
+      return;
+    }
+    const code = params.get('code');
+    const state = params.get('state');
+    if (!code || !state || oauthHandled.current) return;
+    oauthHandled.current = true;
+    setFeishuLoading(true);
+    setFeishuError('');
+    api.post<LoginResult>('/auth/feishu/callback', { code, state })
+      .then((result) => {
+        window.history.replaceState({}, '', '/login');
+        afterLogin(result);
+      })
+      .catch((e: any) => {
+        setFeishuError(e?.response?.data?.message || e?.message || '飞书授权登录失败，请重试');
+        window.history.replaceState({}, '', '/login');
+      })
+      .finally(() => setFeishuLoading(false));
+  }, []);
+
   const onFinish = async (values: { username: string; password: string }) => {
     setLoading(true);
     try {
@@ -52,13 +80,20 @@ export default function LoginPage() {
 
   const feishuLogin = async () => {
     setFeishuLoading(true);
+    setFeishuError('');
     try {
-      const info = await api.get<any>('/auth/feishu/authorize-url');
+      const info = await api.get<any>('/auth/feishu/authorize-url', {
+        params: { origin: window.location.origin },
+      });
       if (info?.configured && info?.url) {
         window.location.href = info.url;
       } else {
-        message.info('请从集成中心首页的应用入口进入系统，由集成中心签发票据完成飞书登录');
+        const msg = info?.fallbackHint || '请管理员先在「系统管理 → 飞书集成」配置飞书应用 App ID 和 App Secret';
+        setFeishuError(msg);
+        message.warning(msg);
       }
+    } catch (e: any) {
+      setFeishuError(e?.response?.data?.message || e?.message || '获取飞书授权地址失败');
     } finally {
       setFeishuLoading(false);
     }
@@ -90,8 +125,8 @@ export default function LoginPage() {
         <div className="login-card">
           <h2>登录系统</h2>
           <div className="hint">使用飞书账号或本地账号登录注塑车间生产管理系统</div>
-          {ticketError && (
-            <Alert type="error" showIcon message={ticketError} style={{ marginBottom: 12 }} />
+          {(ticketError || feishuError) && (
+            <Alert type="error" showIcon message={ticketError || feishuError} style={{ marginBottom: 12 }} />
           )}
 
           <Button
@@ -102,8 +137,11 @@ export default function LoginPage() {
             onClick={feishuLogin}
             style={{ marginBottom: 6, borderColor: '#cbd0ff', color: '#5b5ce6', background: '#f8f8ff' }}
           >
-            飞书登录（通过集成中心）
+            飞书账号授权登录
           </Button>
+          <div style={{ fontSize: 12, color: '#8b9aa5', textAlign: 'center', marginBottom: 4 }}>
+            跳转飞书官方授权页，扫码或点击确认登录
+          </div>
           <Divider plain style={{ fontSize: 12, color: '#8b9aa5', margin: '16px 0' }}>本地账号密码登录（兜底）</Divider>
 
           <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ username: 'zhangwei', password: '123456' }}>

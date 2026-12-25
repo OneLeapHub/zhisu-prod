@@ -32,16 +32,20 @@ public class FeishuBitableController {
         String tableId = str(body.get("tableId")).trim();
         String tableName = str(body.get("tableName")).trim();
         if (appId.isBlank()) throw new BusinessException("飞书 App ID 不能为空");
+        if (appSecret.isBlank() && feishuService.appSecret().isBlank()) {
+            throw new BusinessException("飞书 App Secret 不能为空");
+        }
         String appToken = FeishuBitableService.normalizeAppToken(rawToken);
-        if (appToken.isBlank()) throw new BusinessException("请填写多维表格链接或 app_token");
-        if (tableId.isBlank()) tableId = FeishuBitableService.parseTableIdFromUrl(rawToken);
         settingService.put("feishuAppId", appId, "飞书应用 App ID");
         if (!appSecret.isBlank() && !"******".equals(appSecret)) {
             settingService.put("feishuAppSecret", appSecret, "飞书应用 App Secret");
         }
-        settingService.put("feishuBitableAppToken", appToken, "飞书多维表格 app_token");
-        settingService.put("feishuBitableTableId", tableId, "飞书多维表格数据表 ID");
-        settingService.put("feishuBitableTableName", tableName.isBlank() ? "注塑工作明细" : tableName, "飞书多维表格数据表名称");
+        if (!appToken.isBlank()) {
+            if (tableId.isBlank()) tableId = FeishuBitableService.parseTableIdFromUrl(rawToken);
+            settingService.put("feishuBitableAppToken", appToken, "飞书多维表格 app_token");
+            settingService.put("feishuBitableTableId", tableId, "飞书多维表格数据表 ID");
+            settingService.put("feishuBitableTableName", tableName.isBlank() ? "注塑工作明细" : tableName, "飞书多维表格数据表名称");
+        }
         return ApiResponse.ok(feishuService.configView());
     }
 

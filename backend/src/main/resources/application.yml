@@ -54,7 +54,7 @@ app:
   feishu:
     app-id: ${FEISHU_APP_ID:}
     app-secret: ${FEISHU_APP_SECRET:}
-    redirect-uri: ${FEISHU_REDIRECT_URI:http://localhost:8080/api/v1/auth/feishu/callback}
+    redirect-uri: ${FEISHU_REDIRECT_URI:}
   dingtalk:
     app-key: ${DINGTALK_APP_KEY:}
     app-secret: ${DINGTALK_APP_SECRET:}
