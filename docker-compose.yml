@@ -46,6 +46,9 @@ services:
       KINGDEE_ACCT_ID: ${KINGDEE_ACCT_ID:-}
       KINGDEE_USERNAME: ${KINGDEE_USERNAME:-}
       KINGDEE_APP_SECRET: ${KINGDEE_APP_SECRET:-}
+      HUB_BASE: ${HUB_BASE:-http://8.136.125.31:3100}
+      HUB_CLIENT_ID: ${HUB_CLIENT_ID:-injection-statistics-mes}
+      HUB_CLIENT_SECRET: ${HUB_CLIENT_SECRET:-}
       TZ: Asia/Shanghai
     depends_on:
       mysql:
