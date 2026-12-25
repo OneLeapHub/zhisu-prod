@@ -112,7 +112,7 @@ public class KingdeeIntegrationService {
             JsonNode dataNode = root.get("data");
             result.put("dataKeys", fieldNames(dataNode));
             Map<String, Object> pageInfo = new LinkedHashMap<>();
-            for (String k : new String[]{"total", "count", "page", "pageSize", "limit", "hasMore", "nextCursor", "next_cursor", "nextStartRow", "nextRow", "nextOffset", "offset", "startRow", "totalPages"}) {
+            for (String k : new String[]{"total", "count", "page", "pageSize", "limit", "hasMore", "cursor", "nextCursor", "next_cursor", "nextStartRow", "nextRow", "nextOffset", "offset", "startRow", "totalPages"}) {
                 JsonNode v = dataNode.get(k);
                 if (v == null) v = root.get(k);
                 if (v != null && !v.isNull()) pageInfo.put(k, v.asText());
@@ -196,30 +196,51 @@ public class KingdeeIntegrationService {
     private List<JsonNode> fetchAllWorkOrders(String token) throws Exception {
         String path = workOrdersPath();
         List<JsonNode> all = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        Integer cursor = null;
+        java.util.Set<String> seenBills = new java.util.HashSet<>();
+        String cursor = null;
         int page = 0;
-        while (page < 100) {
+        int maxCount = 500;
+        while (all.size() < maxCount && page < 200) {
             Map<String, String> query = new LinkedHashMap<>();
             query.put("lastModifiedAtFrom", settingService.get("kingdeeLastModifiedFrom", "2026-01-01T00:00:00Z"));
-            query.put("limit", "50");
-            if (cursor != null) query.put("startRow", String.valueOf(cursor));
+            query.put("limit", "500");
+            if (cursor != null) query.put("cursor", cursor);
             String url = buildUrl(baseUrl(), path, query);
             JsonNode root = getJson(url, token);
             List<JsonNode> items = extractItems(root);
             if (items.isEmpty()) break;
             boolean addedAny = false;
             for (JsonNode item : items) {
-                String key = rowKey(item);
-                if (seen.add(key)) { all.add(item); addedAny = true; }
+                String billNo = text(item, "FBillNo", "BillNo", "orderNo", "工单号");
+                String key = billNo == null || billNo.isBlank() ? rowKey(item) : billNo.trim();
+                if (seenBills.add(key)) {
+                    all.add(item);
+                    addedAny = true;
+                    if (all.size() >= maxCount) break;
+                }
             }
-            if (!addedAny) break;
-            Integer next = extractNextCursor(root, cursor == null ? 0 : cursor);
-            if (next == null || next <= (cursor == null ? -1 : cursor)) break;
+            if (all.size() >= maxCount || !addedAny) break;
+            String next = extractNextCursor(root);
+            if (next == null || next.equals(cursor)) break;
             cursor = next;
             page++;
         }
         return all;
+    }
+
+    private String extractNextCursor(JsonNode root) {
+        JsonNode target = root.has("data") && root.get("data").isObject() ? root.get("data") : root;
+        for (String key : new String[]{"cursor", "nextCursor", "next_cursor", "nextStartRow", "nextRow", "nextOffset"}) {
+            JsonNode v = target.get(key);
+            if (v == null && root != target) v = root.get(key);
+            if (v != null && !v.isNull()) {
+                if (v.isTextual() && !v.asText().isBlank()) return v.asText().trim();
+                if (v.isNumber()) return v.asText();
+            }
+        }
+        JsonNode hasMore = target.get("hasMore");
+        if (hasMore != null && hasMore.isBoolean() && !hasMore.asBoolean()) return null;
+        return null;
     }
 
     private String rowKey(JsonNode item) {
@@ -253,8 +274,8 @@ public class KingdeeIntegrationService {
                     .eq(WorkOrder::getOrderNo, billNo).last("LIMIT 2"));
             if (sameNo.size() == 1 && (sameNo.get(0).getExternalId() == null || sameNo.get(0).getExternalId().isBlank())) {
                 existing = sameNo.get(0);
-            } else if (!sameNo.isEmpty()) {
-                orderNo = billNo + "-" + (rowId == null || rowId.isBlank() ? String.valueOf(Math.abs(externalId.hashCode()) % 10000) : rowId);
+            } else if (!sameNo.isEmpty() && sameNo.stream().anyMatch(r -> externalId.equals(r.getExternalId()))) {
+                existing = sameNo.stream().filter(r -> externalId.equals(r.getExternalId())).findFirst().orElse(null);
             }
         }
         boolean creating = existing == null;
@@ -431,15 +452,15 @@ public class KingdeeIntegrationService {
 
     private Integer extractNextCursor(JsonNode root, int current) {
         JsonNode target = root.has("data") && root.get("data").isObject() ? root.get("data") : root;
-        for (String key : new String[]{"nextStartRow", "nextRow", "nextCursor", "nextOffset"}) {
+        for (String key : new String[]{"cursor", "nextCursor", "next_cursor", "nextStartRow", "nextRow", "nextOffset"}) {
             JsonNode v = target.get(key);
             if (v == null && root != target) v = root.get(key);
             if (v != null && !v.isNull()) {
                 if (v.isNumber()) return v.asInt();
                 if (v.isTextual() && !v.asText().isBlank()) {
-                    try { return Integer.parseInt(v.asText().trim()); } catch (Exception ignored) { }
+                    String txt = v.asText().trim();
+                    try { return Integer.parseInt(txt); } catch (Exception ignored) { return null; }
                 }
-                if (v.isBoolean()) return null;
             }
         }
         JsonNode hasMore = target.get("hasMore");
