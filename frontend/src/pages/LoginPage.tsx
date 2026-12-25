@@ -55,9 +55,10 @@ export default function LoginPage() {
     try {
       const info = await api.get<any>('/auth/feishu/authorize-url');
       if (info?.configured && info?.url) {
+        message.loading('正在前往集成中心，请用飞书账号授权登录后点击本应用卡片进入', 2);
         window.location.href = info.url;
       } else {
-        message.info('请从集成中心首页的应用入口进入系统，由集成中心签发票据完成飞书登录');
+        message.info(info?.fallbackHint || '请前往集成中心，使用飞书账号授权登录后点击本应用卡片进入');
       }
     } finally {
       setFeishuLoading(false);
