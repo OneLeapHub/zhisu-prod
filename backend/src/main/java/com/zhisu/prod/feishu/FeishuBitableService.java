@@ -13,6 +13,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -31,7 +32,10 @@ import java.util.*;
 public class FeishuBitableService {
     private final SettingService settingService;
     private final FeishuBitableRecordMapper recordMapper;
+    private final FeishuBitableViewMapper viewMapper;
+    private final FeishuBitableViewRecordMapper viewRecordMapper;
     private final SyncLogMapper syncLogMapper;
+    private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
     @Value("${app.feishu.app-id:}")
@@ -40,8 +44,15 @@ public class FeishuBitableService {
     private String defaultAppSecret;
 
     private static final String FEISHU_HOST = "https://open.feishu.cn";
+    private static final String DEFAULT_TABLE_NAME = "注塑工作明细";
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final int RATE_LIMIT_CODE = 99991400;
+    private static final Set<Integer> TOKEN_INVALID_CODES = Set.of(99991663, 99991668);
+
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private volatile String tenantTokenCache;
+    private volatile long tenantTokenExpireAt;
+    private volatile int tenantTokenCacheKey;
 
     public String appId() {
         return firstNonBlank(settingService.get("feishuAppId", ""), defaultAppId);
@@ -60,14 +71,14 @@ public class FeishuBitableService {
     }
 
     public String tableName() {
-        return firstNonBlank(settingService.get("feishuBitableTableName", ""), "注塑报工明细");
+        return firstNonBlank(settingService.get("feishuBitableTableName", ""), DEFAULT_TABLE_NAME);
     }
 
     public boolean isConfigured() {
         return !appId().isBlank() && !appSecret().isBlank() && !appToken().isBlank();
     }
 
-    /** 兼容用户直接粘贴多维表格链接：提取 app_token 与 table_id */
+    /** 兼容用户直接粘贴多维表格链接：提取 app_token */
     public static String normalizeAppToken(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
@@ -85,6 +96,7 @@ public class FeishuBitableService {
         return s;
     }
 
+    /** 兼容用户直接粘贴多维表格链接：提取 table_id */
     public static String parseTableIdFromUrl(String raw) {
         if (raw == null) return "";
         int idx = raw.indexOf("table=");
@@ -102,6 +114,11 @@ public class FeishuBitableService {
         if (appId == null || appId.isBlank() || appSecret == null || appSecret.isBlank()) {
             throw new BusinessException("请先填写飞书 App ID 和 App Secret");
         }
+        int cacheKey = Objects.hash(appId.trim(), appSecret.trim());
+        String cached = tenantTokenCache;
+        if (cached != null && cacheKey == tenantTokenCacheKey && System.currentTimeMillis() < tenantTokenExpireAt) {
+            return cached;
+        }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("app_id", appId.trim());
         payload.put("app_secret", appSecret.trim());
@@ -113,11 +130,19 @@ public class FeishuBitableService {
         JsonNode root = send(req);
         String token = root.path("tenant_access_token").asText("");
         if (token.isBlank()) throw new BusinessException("飞书未返回 tenant_access_token，请检查应用凭证");
+        int expireSeconds = root.path("expire").asInt(7200);
+        tenantTokenCache = token;
+        tenantTokenCacheKey = cacheKey;
+        tenantTokenExpireAt = System.currentTimeMillis() + Math.max(300, expireSeconds - 300) * 1000L;
         return token;
     }
 
+    private void invalidateTenantToken() {
+        tenantTokenCache = null;
+        tenantTokenExpireAt = 0L;
+    }
+
     public List<Map<String, Object>> listTables(String appId, String appSecret, String appToken) throws Exception {
-        String token = tenantToken(appId, appSecret);
         String base = appToken == null ? "" : normalizeAppToken(appToken);
         if (base.isBlank()) throw new BusinessException("请填写多维表格链接或 app_token");
         List<Map<String, Object>> result = new ArrayList<>();
@@ -125,7 +150,7 @@ public class FeishuBitableService {
         do {
             String url = FEISHU_HOST + "/open-apis/bitable/v1/apps/" + enc(base) + "/tables?page_size=100"
                     + (pageToken == null ? "" : "&page_token=" + enc(pageToken));
-            JsonNode root = send(authGet(url, token));
+            JsonNode root = getJson(appId, appSecret, url);
             JsonNode data = root.path("data");
             for (JsonNode item : data.path("items")) {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -140,8 +165,32 @@ public class FeishuBitableService {
         return result;
     }
 
+    public List<Map<String, Object>> listViews(String appId, String appSecret, String appToken, String tableId) throws Exception {
+        String base = normalizeAppToken(appToken);
+        if (base.isBlank()) throw new BusinessException("请填写飞书多维表格链接或 app_token");
+        if (tableId == null || tableId.isBlank()) throw new BusinessException("请先选择或填写数据表");
+        List<Map<String, Object>> result = new ArrayList<>();
+        String pageToken = null;
+        do {
+            String url = FEISHU_HOST + "/open-apis/bitable/v1/apps/" + enc(base) + "/tables/" + enc(tableId)
+                    + "/views?page_size=100" + (pageToken == null ? "" : "&page_token=" + enc(pageToken));
+            JsonNode root = getJson(appId, appSecret, url);
+            JsonNode data = root.path("data");
+            for (JsonNode item : data.path("items")) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("viewId", item.path("view_id").asText(""));
+                row.put("viewName", firstNonBlank(item.path("view_name").asText(""), item.path("view_id").asText("")));
+                row.put("viewType", item.path("view_type").asText(""));
+                result.add(row);
+            }
+            pageToken = data.path("has_more").asBoolean(false) ? data.path("page_token").asText("") : null;
+            if (pageToken != null && pageToken.isBlank()) pageToken = null;
+        } while (pageToken != null);
+        return result;
+    }
+
     public Map<String, Object> testConnection(String appId, String appSecret, String appToken) throws Exception {
-        String token = tenantToken(appId, appSecret);
+        tenantToken(appId, appSecret);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ok", true);
         result.put("tokenAcquired", true);
@@ -154,6 +203,8 @@ public class FeishuBitableService {
         return result;
     }
 
+    private record ViewFetch(String viewId, String viewName, String viewType, List<String> recordIds) {}
+
     public Map<String, Object> sync(String appId, String appSecret, String appToken, String tableId, String tableName) {
         LocalDateTime started = LocalDateTime.now();
         try {
@@ -163,10 +214,9 @@ public class FeishuBitableService {
             }
             if (base.isBlank()) throw new BusinessException("请填写飞书多维表格链接或 app_token");
             String targetTableId = tableId == null ? "" : tableId.trim();
-            String targetTableName = tableName == null || tableName.isBlank() ? "注塑报工明细" : tableName.trim();
-            List<Map<String, Object>> tables = null;
+            String targetTableName = tableName == null || tableName.isBlank() ? DEFAULT_TABLE_NAME : tableName.trim();
             if (targetTableId.isBlank()) {
-                tables = listTables(appId, appSecret, base);
+                List<Map<String, Object>> tables = listTables(appId, appSecret, base);
                 Map<String, Object> matched = null;
                 for (Map<String, Object> t : tables) {
                     if (targetTableName.equals(String.valueOf(t.get("name")))) {
@@ -188,33 +238,98 @@ public class FeishuBitableService {
                 targetTableId = String.valueOf(matched.get("tableId"));
             }
 
-            String token = tenantToken(appId, appSecret);
-            List<Map<String, Object>> items = fetchAllRecords(token, base, targetTableId);
-            String finalTableId = targetTableId;
-            recordMapper.delete(Wrappers.<FeishuBitableRecord>lambdaQuery()
-                    .eq(FeishuBitableRecord::getAppToken, base)
-                    .eq(FeishuBitableRecord::getTableId, finalTableId));
-            LocalDateTime now = LocalDateTime.now();
-            for (Map<String, Object> item : items) {
-                FeishuBitableRecord r = new FeishuBitableRecord();
-                r.setAppToken(base);
-                r.setTableId(finalTableId);
-                r.setRecordId(String.valueOf(item.get("recordId")));
-                r.setFieldsJson(objectMapper.writeValueAsString(item.get("fields")));
-                r.setSyncedAt(now);
-                recordMapper.insert(r);
+            List<Map<String, Object>> remoteViews = listViews(appId, appSecret, base, targetTableId);
+            if (remoteViews.isEmpty()) {
+                throw new BusinessException("该数据表下没有可读取的视图");
             }
-            String summary = "读取飞书多维表格「" + targetTableName + "」完成，共 " + items.size() + " 条";
-            writeLog(started, "SUCCESS", items.size(), summary);
+            Map<String, Map<String, Object>> recordsById = new LinkedHashMap<>();
+            List<ViewFetch> viewFetches = new ArrayList<>();
+            List<Map<String, Object>> viewSummaries = new ArrayList<>();
+            for (Map<String, Object> v : remoteViews) {
+                String viewId = String.valueOf(v.get("viewId"));
+                String viewName = String.valueOf(v.get("viewName"));
+                String viewType = String.valueOf(v.get("viewType"));
+                List<Map<String, Object>> items = fetchViewRecords(appId, appSecret, base, targetTableId, viewId);
+                List<String> recordIds = new ArrayList<>();
+                for (Map<String, Object> item : items) {
+                    String recordId = String.valueOf(item.get("recordId"));
+                    recordIds.add(recordId);
+                    recordsById.putIfAbsent(recordId, castFields(item.get("fields")));
+                }
+                viewFetches.add(new ViewFetch(viewId, viewName, viewType, recordIds));
+                Map<String, Object> summary = new LinkedHashMap<>();
+                summary.put("viewId", viewId);
+                summary.put("viewName", viewName);
+                summary.put("viewType", viewType);
+                summary.put("recordCount", recordIds.size());
+                viewSummaries.add(summary);
+            }
+
+            String finalTableId = targetTableId;
+            LocalDateTime now = LocalDateTime.now();
+            transactionTemplate.executeWithoutResult(status -> {
+                recordMapper.delete(Wrappers.<FeishuBitableRecord>lambdaQuery()
+                        .eq(FeishuBitableRecord::getAppToken, base)
+                        .eq(FeishuBitableRecord::getTableId, finalTableId));
+                viewRecordMapper.delete(Wrappers.<FeishuBitableViewRecord>lambdaQuery()
+                        .eq(FeishuBitableViewRecord::getAppToken, base)
+                        .eq(FeishuBitableViewRecord::getTableId, finalTableId));
+                viewMapper.delete(Wrappers.<FeishuBitableView>lambdaQuery()
+                        .eq(FeishuBitableView::getAppToken, base)
+                        .eq(FeishuBitableView::getTableId, finalTableId));
+
+                for (Map.Entry<String, Map<String, Object>> e : recordsById.entrySet()) {
+                    FeishuBitableRecord r = new FeishuBitableRecord();
+                    r.setAppToken(base);
+                    r.setTableId(finalTableId);
+                    r.setRecordId(e.getKey());
+                    try {
+                        r.setFieldsJson(objectMapper.writeValueAsString(e.getValue()));
+                    } catch (Exception ex) {
+                        r.setFieldsJson("{}");
+                    }
+                    r.setSyncedAt(now);
+                    recordMapper.insert(r);
+                }
+                for (ViewFetch vf : viewFetches) {
+                    FeishuBitableView view = new FeishuBitableView();
+                    view.setAppToken(base);
+                    view.setTableId(finalTableId);
+                    view.setViewId(vf.viewId());
+                    view.setViewName(vf.viewName());
+                    view.setViewType(vf.viewType());
+                    view.setRecordCount((long) vf.recordIds().size());
+                    view.setSyncedAt(now);
+                    viewMapper.insert(view);
+                    int sort = 0;
+                    for (String recordId : vf.recordIds()) {
+                        FeishuBitableViewRecord vr = new FeishuBitableViewRecord();
+                        vr.setAppToken(base);
+                        vr.setTableId(finalTableId);
+                        vr.setViewId(vf.viewId());
+                        vr.setRecordId(recordId);
+                        vr.setSortOrder(sort++);
+                        vr.setSyncedAt(now);
+                        viewRecordMapper.insert(vr);
+                    }
+                }
+            });
+
+            String summary = "读取飞书多维表格「" + targetTableName + "」完成，共 " + viewFetches.size()
+                    + " 个视图、" + recordsById.size() + " 条去重记录";
+            writeLog(started, "SUCCESS", recordsById.size(), summary);
             settingService.put("feishuBitableLastSyncAt", now.format(MINUTE_FMT), "飞书多维表格最近同步时间");
-            settingService.put("feishuBitableLastSyncCount", String.valueOf(items.size()), "飞书多维表格最近同步条数");
+            settingService.put("feishuBitableLastSyncCount", String.valueOf(recordsById.size()), "飞书多维表格最近同步条数");
             settingService.put("feishuBitableLastSyncMessage", summary, "飞书多维表格最近同步结果");
             settingService.put("feishuBitableLastSyncStatus", "SUCCESS", "飞书多维表格最近同步状态");
             settingService.put("feishuBitableTableId", finalTableId, "飞书多维表格数据表 ID");
             if (tableName != null && !tableName.isBlank()) settingService.put("feishuBitableTableName", tableName.trim(), "飞书多维表格数据表名称");
 
             Map<String, Object> result = new LinkedHashMap<>();
-            result.put("total", items.size());
+            result.put("total", recordsById.size());
+            result.put("recordCount", recordsById.size());
+            result.put("viewCount", viewFetches.size());
+            result.put("views", viewSummaries);
             result.put("tableId", finalTableId);
             result.put("tableName", targetTableName);
             result.put("syncedAt", now.format(MINUTE_FMT));
@@ -243,13 +358,15 @@ public class FeishuBitableService {
         }
     }
 
-    private List<Map<String, Object>> fetchAllRecords(String token, String appToken, String tableId) throws Exception {
+    private List<Map<String, Object>> fetchViewRecords(String appId, String appSecret, String appToken,
+                                                       String tableId, String viewId) throws Exception {
         List<Map<String, Object>> items = new ArrayList<>();
         String pageToken = null;
         do {
             String url = FEISHU_HOST + "/open-apis/bitable/v1/apps/" + enc(appToken) + "/tables/" + enc(tableId)
-                    + "/records?page_size=500" + (pageToken == null ? "" : "&page_token=" + enc(pageToken));
-            JsonNode root = send(authGet(url, token));
+                    + "/records?page_size=500&view_id=" + enc(viewId)
+                    + (pageToken == null ? "" : "&page_token=" + enc(pageToken));
+            JsonNode root = getJson(appId, appSecret, url);
             JsonNode data = root.path("data");
             for (JsonNode item : data.path("items")) {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -263,7 +380,33 @@ public class FeishuBitableService {
         return items;
     }
 
-    public Map<String, Object> records(String keyword, int limit) {
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> castFields(Object fields) {
+        return fields instanceof Map ? (Map<String, Object>) fields : new LinkedHashMap<>();
+    }
+
+    public List<Map<String, Object>> views() {
+        String base = appToken();
+        String tableId = tableId();
+        if (base.isBlank() || tableId.isBlank()) return List.of();
+        List<FeishuBitableView> rows = viewMapper.selectList(Wrappers.<FeishuBitableView>lambdaQuery()
+                .eq(FeishuBitableView::getAppToken, base)
+                .eq(FeishuBitableView::getTableId, tableId)
+                .orderByAsc(FeishuBitableView::getId));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (FeishuBitableView v : rows) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("viewId", v.getViewId());
+            row.put("viewName", v.getViewName());
+            row.put("viewType", v.getViewType());
+            row.put("recordCount", v.getRecordCount() == null ? 0 : v.getRecordCount());
+            row.put("syncedAt", v.getSyncedAt() == null ? "" : v.getSyncedAt().format(MINUTE_FMT));
+            result.add(row);
+        }
+        return result;
+    }
+
+    public Map<String, Object> records(String keyword, int limit, String viewId) {
         String base = appToken();
         String tableId = tableId();
         Map<String, Object> result = new LinkedHashMap<>();
@@ -273,6 +416,16 @@ public class FeishuBitableService {
             result.put("rows", List.of());
             return result;
         }
+        Set<String> viewRecordIds = null;
+        if (viewId != null && !viewId.isBlank()) {
+            List<FeishuBitableViewRecord> links = viewRecordMapper.selectList(Wrappers.<FeishuBitableViewRecord>lambdaQuery()
+                    .eq(FeishuBitableViewRecord::getAppToken, base)
+                    .eq(FeishuBitableViewRecord::getTableId, tableId)
+                    .eq(FeishuBitableViewRecord::getViewId, viewId.trim())
+                    .orderByAsc(FeishuBitableViewRecord::getSortOrder));
+            viewRecordIds = new LinkedHashSet<>();
+            for (FeishuBitableViewRecord link : links) viewRecordIds.add(link.getRecordId());
+        }
         List<FeishuBitableRecord> all = recordMapper.selectList(Wrappers.<FeishuBitableRecord>lambdaQuery()
                 .eq(FeishuBitableRecord::getAppToken, base)
                 .eq(FeishuBitableRecord::getTableId, tableId)
@@ -280,6 +433,7 @@ public class FeishuBitableService {
         String kw = keyword == null ? "" : keyword.trim().toLowerCase();
         List<FeishuBitableRecord> filtered = new ArrayList<>();
         for (FeishuBitableRecord r : all) {
+            if (viewRecordIds != null && !viewRecordIds.contains(r.getRecordId())) continue;
             if (kw.isEmpty() || r.getFieldsJson().toLowerCase().contains(kw)) filtered.add(r);
         }
         int max = Math.max(1, Math.min(limit <= 0 ? 200 : limit, 500));
@@ -306,6 +460,7 @@ public class FeishuBitableService {
         result.put("rows", rows);
         result.put("appToken", base);
         result.put("tableId", tableId);
+        if (viewId != null && !viewId.isBlank()) result.put("viewId", viewId.trim());
         return result;
     }
 
@@ -318,11 +473,78 @@ public class FeishuBitableService {
         result.put("tableName", tableName());
         result.put("configured", isConfigured());
         result.put("recordCount", recordMapper.selectCount(null));
+        result.put("views", views());
         result.put("lastSyncAt", settingService.get("feishuBitableLastSyncAt", ""));
         result.put("lastSyncCount", settingService.get("feishuBitableLastSyncCount", ""));
         result.put("lastSyncMessage", settingService.get("feishuBitableLastSyncMessage", ""));
         result.put("lastSyncStatus", settingService.get("feishuBitableLastSyncStatus", ""));
         return result;
+    }
+
+    private JsonNode getJson(String appId, String appSecret, String url) throws Exception {
+        int rateAttempts = 0;
+        int serverAttempts = 0;
+        int tokenRetries = 0;
+        while (true) {
+            String token = tenantToken(appId, appSecret);
+            HttpRequest req = authGet(url, token);
+            HttpResponse<String> resp;
+            try {
+                resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            } catch (java.net.http.HttpTimeoutException e) {
+                throw new BusinessException("连接飞书超时，请检查服务器网络是否可以访问 open.feishu.cn");
+            } catch (Exception e) {
+                throw new BusinessException("连接飞书失败：" + (e.getMessage() == null ? "网络异常" : e.getMessage()));
+            }
+            String body = resp.body() == null ? "" : resp.body();
+            JsonNode node;
+            try {
+                node = objectMapper.readTree(body);
+            } catch (Exception e) {
+                throw new BusinessException("飞书接口返回内容无法解析（HTTP " + resp.statusCode() + "）");
+            }
+            int status = resp.statusCode();
+            int code = node.path("code").asInt(0);
+            if (status == 429 || code == RATE_LIMIT_CODE) {
+                if (++rateAttempts > 3) throw new BusinessException("飞书接口请求过于频繁，请稍后重试");
+                sleepForRetry(resp, rateAttempts);
+                continue;
+            }
+            if ((status == 401 || TOKEN_INVALID_CODES.contains(code)) && tokenRetries++ == 0) {
+                invalidateTenantToken();
+                continue;
+            }
+            if (status >= 500 && serverAttempts++ < 2) {
+                Thread.sleep(500L * serverAttempts);
+                continue;
+            }
+            if (status >= 400) {
+                String msg = node.path("msg").asText(body);
+                if (status == 403) throw new BusinessException(403, "飞书应用未被添加到该多维表格或缺少 bitable 读取权限");
+                if (status == 404) throw new BusinessException(404, "飞书多维表格或数据表/视图不存在");
+                throw new BusinessException("飞书接口请求失败（HTTP " + status + "）：" + msg);
+            }
+            if (code != 0) {
+                String msg = node.path("msg").asText("未知错误");
+                throw new BusinessException("飞书接口错误：" + msg + "（code " + code + "）");
+            }
+            return node;
+        }
+    }
+
+    private void sleepForRetry(HttpResponse<String> resp, int attempt) throws InterruptedException {
+        long waitMs = Math.min(1000L * attempt, 5000L);
+        String reset = resp.headers().firstValue("x-ogw-ratelimit-reset").orElse("").trim();
+        if (!reset.isEmpty()) {
+            try {
+                long value = Long.parseLong(reset);
+                waitMs = value > 1_000_000_000L
+                        ? Math.max(200L, value * 1000L - System.currentTimeMillis())
+                        : Math.max(200L, value * 1000L);
+            } catch (Exception ignored) {
+            }
+        }
+        Thread.sleep(Math.min(waitMs, 30_000L));
     }
 
     private HttpRequest authGet(String url, String token) {

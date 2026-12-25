@@ -5,9 +5,12 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
 import com.zhisu.prod.common.PageResult;
+import com.zhisu.prod.plan.PlanWorkOrderSyncService;
 import com.zhisu.prod.system.SettingService;
 import com.zhisu.prod.sync.SyncLog;
 import com.zhisu.prod.sync.SyncLogMapper;
+import com.zhisu.prod.worklog.WorkLog;
+import com.zhisu.prod.worklog.WorkLogMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +31,8 @@ import java.util.Map;
 @PreAuthorize("hasAnyRole('STAT','ADMIN')")
 public class WorkOrderController {
     private final WorkOrderMapper mapper;
+    private final WorkLogMapper workLogMapper;
+    private final PlanWorkOrderSyncService planWorkOrderSyncService;
     private final SyncLogMapper syncLogMapper;
     private final SettingService settingService;
 
@@ -45,7 +51,36 @@ public class WorkOrderController {
         if (date != null && !date.isBlank()) query.le(WorkOrder::getOrderDate, LocalDate.parse(date));
         query.orderByDesc(WorkOrder::getOrderDate).orderByDesc(WorkOrder::getId);
         Page<WorkOrder> p = mapper.selectPage(new Page<>(page, size), query);
+        fillActualStartDates(p.getRecords());
         return ApiResponse.ok(new PageResult<>(p.getRecords(), p.getTotal(), page, size, null, false));
+    }
+
+    /**
+     * 工单的“实际开工日期”取自报工记录：同一工单号有多条已开工记录时，取最早一条的报工日期。
+     */
+    private void fillActualStartDates(List<WorkOrder> records) {
+        if (records == null || records.isEmpty()) return;
+        List<String> orderNos = records.stream()
+                .map(WorkOrder::getOrderNo)
+                .filter(no -> no != null && !no.isBlank())
+                .distinct()
+                .toList();
+        if (orderNos.isEmpty()) return;
+        List<WorkLog> logs = workLogMapper.selectList(Wrappers.<WorkLog>lambdaQuery()
+                .in(WorkLog::getWoNo, orderNos)
+                .eq(WorkLog::getStarted, 1)
+                .isNotNull(WorkLog::getLogDate)
+                .orderByAsc(WorkLog::getLogDate)
+                .orderByAsc(WorkLog::getStartTime)
+                .orderByAsc(WorkLog::getId));
+        Map<String, LocalDate> earliest = new HashMap<>();
+        for (WorkLog log : logs) {
+            if (log.getWoNo() == null) continue;
+            earliest.putIfAbsent(log.getWoNo().trim(), log.getLogDate());
+        }
+        for (WorkOrder wo : records) {
+            wo.setActualStartDate(earliest.get(wo.getOrderNo()));
+        }
     }
 
     @GetMapping("/incremental")
@@ -70,6 +105,7 @@ public class WorkOrderController {
     public ApiResponse<WorkOrder> detail(@PathVariable Long id) {
         WorkOrder wo = mapper.selectById(id);
         if (wo == null) throw new BusinessException(404, "工单不存在");
+        fillActualStartDates(List.of(wo));
         return ApiResponse.ok(wo);
     }
 
@@ -107,7 +143,9 @@ public class WorkOrderController {
         body.setStatus(existing.getStatus());
         body.setDoneQty(existing.getDoneQty());
         mapper.updateById(body);
-        return ApiResponse.ok(mapper.selectById(id));
+        WorkOrder updated = mapper.selectById(id);
+        planWorkOrderSyncService.syncOne(updated);
+        return ApiResponse.ok(updated);
     }
 
     @DeleteMapping("/{id}")
@@ -130,6 +168,7 @@ public class WorkOrderController {
             wo.setStatus("生产中");
             if (wo.getStartDate() == null) wo.setStartDate(LocalDate.now());
             mapper.updateById(wo);
+            planWorkOrderSyncService.syncOne(wo);
         }
         return ApiResponse.ok(wo);
     }
@@ -149,6 +188,7 @@ public class WorkOrderController {
             wo.setDoneQty(wo.getReqQty());
         }
         mapper.updateById(wo);
+        planWorkOrderSyncService.syncOne(wo);
         return ApiResponse.ok(wo);
     }
 

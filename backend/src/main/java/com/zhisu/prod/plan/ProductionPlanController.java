@@ -3,6 +3,7 @@ package com.zhisu.prod.plan;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
+import com.zhisu.prod.report.ReportBuilderService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +25,7 @@ public class ProductionPlanController {
     private final ProductionPlanMapper planMapper;
     private final PlanItemMapper itemMapper;
     private final PlanQtyChangeMapper changeMapper;
+    private final ReportBuilderService reportBuilderService;
 
     @Value("${app.business-date:2026-12-22}")
     private String businessDate;
@@ -36,7 +38,7 @@ public class ProductionPlanController {
 
     @GetMapping
     public ApiResponse<Map<String, Object>> byDate(@RequestParam(required = false) String date) {
-        LocalDate d = (date == null || date.isBlank()) ? LocalDate.parse(businessDate) : LocalDate.parse(date);
+        LocalDate d = (date == null || date.isBlank()) ? com.zhisu.prod.common.BusinessDate.todayDate() : LocalDate.parse(date);
         ProductionPlan plan = planMapper.selectOne(Wrappers.<ProductionPlan>lambdaQuery()
                 .eq(ProductionPlan::getPlanDate, d).last("LIMIT 1"));
         if (plan == null) {
@@ -107,6 +109,8 @@ public class ProductionPlanController {
             item.setSortOrder(order++);
             itemMapper.insert(item);
         }
+        // 生产计划发布后自动生成/刷新当日生产报表草稿
+        reportBuilderService.generateDraft(req.getPlanDate());
         return ApiResponse.ok(toView(planMapper.selectById(plan.getId())));
     }
 
@@ -114,7 +118,7 @@ public class ProductionPlanController {
     @PreAuthorize("hasAnyRole('SUPERVISOR','ADMIN')")
     @Transactional
     public ApiResponse<Map<String, Object>> revokeToday(@RequestBody(required = false) Map<String, Object> body) {
-        LocalDate d = body != null && body.get("date") != null ? LocalDate.parse(String.valueOf(body.get("date"))) : LocalDate.parse(businessDate);
+        LocalDate d = body != null && body.get("date") != null ? LocalDate.parse(String.valueOf(body.get("date"))) : com.zhisu.prod.common.BusinessDate.todayDate();
         ProductionPlan plan = planMapper.selectOne(Wrappers.<ProductionPlan>lambdaQuery()
                 .eq(ProductionPlan::getPlanDate, d).last("LIMIT 1"));
         int count = 0;

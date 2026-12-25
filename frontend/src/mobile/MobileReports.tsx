@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { DatePicker, Spin, InputNumber, Modal, message, Popconfirm } from 'antd';
 import {
@@ -22,8 +23,9 @@ interface RowCalc extends ReportRow {
 export default function MobileReports() {
   const { hasRole } = useAuth();
   const canEdit = hasRole('STAT', 'ADMIN');
-  const [date, setDate] = useState('2026-12-22');
-  const [today, setToday] = useState('2026-12-22');
+  const isStat = hasRole('STAT');
+  const [date, setDate] = useState(beijingToday());
+  const [today, setToday] = useState(beijingToday());
   const [report, setReport] = useState<CurrentReport | null>(null);
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [plans, setPlans] = useState<ProductionPlan[]>([]);
@@ -64,7 +66,7 @@ export default function MobileReports() {
 
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
+      const d = b?.today || beijingToday();
       setToday(d);
       setDate(d);
       load(d);
@@ -202,6 +204,7 @@ export default function MobileReports() {
         <button type="button" className="m-today-chip" onClick={() => { setDate(today); load(today); }}>回到今天 {today.slice(5)}</button>
       )}
 
+      {!isStat && (
       <section className="m-report-hero">
         <div className="m-report-hero-top">
           <div>
@@ -220,6 +223,7 @@ export default function MobileReports() {
           <div><span>数量变更</span><b>{summary.changeCount} 项</b></div>
         </div>
       </section>
+      )}
 
       {(canEdit || changes.length > 0) && (
         <div className="m-toolbar-row">

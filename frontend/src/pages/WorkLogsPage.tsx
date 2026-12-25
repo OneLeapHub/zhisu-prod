@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, Input, Select, message, Empty, Spin, Modal } from 'antd';
 import { PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined, ReloadOutlined, ImportOutlined, DownloadOutlined, WarningOutlined } from '@ant-design/icons';
@@ -17,7 +18,7 @@ export default function WorkLogsPage() {
   const startWoNo = (searchParams.get('woNo') || '').trim();
   const canEdit = hasRole('STAT', 'ADMIN');
   const canSync = hasRole('STAT', 'ADMIN');
-  const [date, setDate] = useState('2026-12-22');
+  const [date, setDate] = useState(beijingToday());
   const [rows, setRows] = useState<WorkLogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,7 +86,7 @@ export default function WorkLogsPage() {
 
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
+      const d = b?.today || beijingToday();
       setDate(d);
       load(d, true);
     }).catch(() => load(date, true));

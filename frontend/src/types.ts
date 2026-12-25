@@ -1,11 +1,14 @@
-export type Role = 'SUPERVISOR' | 'STAT' | 'ADMIN' | 'EMPLOYEE';
+export type Role = 'SUPERVISOR' | 'STAT' | 'ADMIN' | 'MANAGER' | 'VIEWER' | 'EMPLOYEE';
 
 export interface User {
   id: number;
   username: string;
+  identityKey?: string;
   displayName: string;
   role: Role;
   department?: string;
+  avatar?: string;
+  authMode?: string;
 }
 
 export interface LoginResult {
@@ -82,6 +85,7 @@ export interface WorkOrder {
   orderDate?: string;
   reqQty: number;
   startDate?: string;
+  actualStartDate?: string;
   finishDate?: string;
   doneQty: number;
   status: string;

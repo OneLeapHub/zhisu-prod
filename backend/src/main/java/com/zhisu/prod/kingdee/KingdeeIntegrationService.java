@@ -41,6 +41,8 @@ public class KingdeeIntegrationService {
     private static final String DEF_AUTH_HEADER = "x-service-token";
     private static final String DEF_AUTH_PREFIX = "";
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final String DEF_DATE_FROM = "2026-08-01";
+    private static final String DEF_DATE_TO = "2027-02-28";
 
     private final SettingService settingService;
     private final WorkOrderMapper workOrderMapper;
@@ -67,6 +69,8 @@ public class KingdeeIntegrationService {
         cfg.put("authHeader", authHeader);
         cfg.put("authPrefix", authPrefix);
         cfg.put("workOrdersPath", workOrdersPath);
+        cfg.put("dateFrom", settingService.get("kingdeeDateFrom", DEF_DATE_FROM));
+        cfg.put("dateTo", settingService.get("kingdeeDateTo", DEF_DATE_TO));
         cfg.put("configured", (token != null && !token.isBlank()) || (clientId != null && !clientId.isBlank() && clientSecret != null && !clientSecret.isBlank()));
         cfg.put("lastSyncAt", settingService.get("kingdeeLastSyncAt", ""));
         cfg.put("lastSyncMessage", settingService.get("kingdeeLastSyncMessage", ""));
@@ -84,6 +88,17 @@ public class KingdeeIntegrationService {
         String clientId = trim(body.get("clientId"));
         String clientSecret = trim(body.get("clientSecret"));
         String token = trim(body.get("token"));
+        String dateFrom = trimToDefault(body.get("dateFrom"), settingService.get("kingdeeDateFrom", DEF_DATE_FROM));
+        String dateTo = trimToDefault(body.get("dateTo"), settingService.get("kingdeeDateTo", DEF_DATE_TO));
+        try {
+            if (LocalDate.parse(dateFrom.substring(0, 10)).isAfter(LocalDate.parse(dateTo.substring(0, 10)))) {
+                throw new BusinessException("同步开始日期不能晚于结束日期");
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException("同步日期格式应为 yyyy-MM-dd");
+        }
         if (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
         if (workOrdersPath != null && !workOrdersPath.startsWith("/")) workOrdersPath = "/" + workOrdersPath;
         settingService.put("kingdeeBaseUrl", baseUrl, "金蝶集成平台地址");
@@ -94,6 +109,8 @@ public class KingdeeIntegrationService {
         settingService.put("kingdeeAuthHeader", authHeader, "金蝶集成鉴权请求头名称");
         settingService.put("kingdeeAuthPrefix", authPrefix, "金蝶集成鉴权头前缀");
         settingService.put("kingdeeWorkOrdersPath", workOrdersPath, "金蝶生产工单接口路径");
+        settingService.put("kingdeeDateFrom", dateFrom, "金蝶工单同步开始日期");
+        settingService.put("kingdeeDateTo", dateTo, "金蝶工单同步结束日期");
         return getConfig();
     }
 
@@ -147,7 +164,15 @@ public class KingdeeIntegrationService {
                     log.warn("Kingdee work order row skipped: {}", ex.getMessage());
                 }
             }
-            message = "金蝶工单同步完成：共 " + total + " 条，新增 " + inserted + " 条，更新 " + updated + " 条" + (skipped > 0 ? "，跳过 " + skipped + " 条" : "");
+            LocalDate rangeFrom = LocalDate.parse(settingService.get("kingdeeDateFrom", DEF_DATE_FROM).substring(0, 10));
+            LocalDate rangeTo = LocalDate.parse(settingService.get("kingdeeDateTo", DEF_DATE_TO).substring(0, 10));
+            int removed = workOrderMapper.delete(Wrappers.<WorkOrder>lambdaQuery()
+                    .eq(WorkOrder::getSource, "KINGDEE")
+                    .isNotNull(WorkOrder::getOrderDate)
+                    .and(w -> w.lt(WorkOrder::getOrderDate, rangeFrom).or().gt(WorkOrder::getOrderDate, rangeTo)));
+            message = "金蝶工单同步完成：共 " + total + " 条，新增 " + inserted + " 条，更新 " + updated + " 条"
+                    + (removed > 0 ? "，清理日期范围外旧工单 " + removed + " 条" : "")
+                    + (skipped > 0 ? "，跳过 " + skipped + " 条" : "");
             settingService.put("kingdeeLastSyncAt", LocalDateTime.now().format(MINUTE_FMT), "金蝶工单最近同步时间");
             settingService.put("kingdeeLastSyncMessage", message, "金蝶工单最近同步结果");
             settingService.put("kingdeeLastSyncStatus", status, "金蝶工单最近同步状态");
@@ -197,12 +222,16 @@ public class KingdeeIntegrationService {
         String path = workOrdersPath();
         List<JsonNode> all = new ArrayList<>();
         java.util.Set<String> seenBills = new java.util.HashSet<>();
+        String dateFrom = settingService.get("kingdeeDateFrom", DEF_DATE_FROM);
+        String dateTo = settingService.get("kingdeeDateTo", DEF_DATE_TO);
+        String fromIso = dateFrom.length() <= 10 ? dateFrom + "T00:00:00Z" : dateFrom;
+        String toIso = dateTo.length() <= 10 ? dateTo + "T23:59:59Z" : dateTo;
         String cursor = null;
         int page = 0;
-        int maxCount = 500;
-        while (all.size() < maxCount && page < 200) {
+        while (page < 500 && all.size() < 20000) {
             Map<String, String> query = new LinkedHashMap<>();
-            query.put("lastModifiedAtFrom", settingService.get("kingdeeLastModifiedFrom", "2026-01-01T00:00:00Z"));
+            query.put("lastModifiedAtFrom", fromIso);
+            query.put("lastModifiedAtTo", toIso);
             query.put("limit", "500");
             if (cursor != null) query.put("cursor", cursor);
             String url = buildUrl(baseUrl(), path, query);
@@ -216,10 +245,10 @@ public class KingdeeIntegrationService {
                 if (seenBills.add(key)) {
                     all.add(item);
                     addedAny = true;
-                    if (all.size() >= maxCount) break;
+                    if (all.size() >= 20000) break;
                 }
             }
-            if (all.size() >= maxCount || !addedAny) break;
+            if (all.size() >= 20000 || !addedAny) break;
             String next = extractNextCursor(root);
             if (next == null || next.equals(cursor)) break;
             cursor = next;
@@ -292,7 +321,7 @@ public class KingdeeIntegrationService {
         String customer = clean(text(item, "FCustomerId.FName", "FCustId.FName", "FCustomer.FName", "CustomerName", "F_RJYW_Base_r7t.FName", "客户"));
         String mold = clean(text(item, "F_MJBH", "FMoldNo", "MoldNo", "模具编号"));
         String qty = text(item, "FQty", "Qty", "数量");
-        String dateStr = text(item, "FDate", "FBillDate", "FCreateDate", "OrderDate", "单据日期");
+        String dateStr = text(item, "FConveyDate", "FDate", "FBillDate", "FCreateDate", "OrderDate", "单据日期");
         String statusCode = text(item, "FStatus", "业务状态码");
         String docStatus = text(item, "FDocumentStatus", "单据状态码");
         String saleOrderNo = clean(text(item, "FSaleOrderNo", "需求单据"));
@@ -302,15 +331,15 @@ public class KingdeeIntegrationService {
         String sales = text(item, "FSaleOrgId.FName", "FSaler.FName", "销售");
         String process = workshop != null && !workshop.isBlank() ? ("车间 " + workshop) : text(item, "FProcess", "工艺");
 
-        wo.setName(name == null || name.isBlank() ? ("金蝶工单 " + billNo) : name);
-        wo.setModel(spec == null ? "" : spec);
-        wo.setMaterial(materialNo);
-        wo.setCustomer(customer);
-        wo.setMold(mold);
+        wo.setName(cut(name == null || name.isBlank() ? ("金蝶工单 " + billNo) : name, 128));
+        wo.setModel(cut(spec == null ? "" : spec, 64));
+        wo.setMaterial(cut(materialNo, 64));
+        wo.setCustomer(cut(customer, 128));
+        wo.setMold(cut(mold, 64));
         wo.setReqQty(decimal(qty));
         wo.setOrderDate(parseDate(dateStr));
-        wo.setSales(sales);
-        wo.setProcess(process);
+        wo.setSales(cut(sales, 64));
+        wo.setProcess(cut(process, 64));
         String mappedStatus = mapStatus(statusCode, docStatus);
         LocalDate actualStart = parseDate(text(item, "FStartDate", "F_StartDate"));
         LocalDate actualFinish = parseDate(text(item, "FFinishDate", "F_FinishDate"));
@@ -328,7 +357,7 @@ public class KingdeeIntegrationService {
         if (workshop != null && !workshop.isBlank()) remark.append(remark.length() > 0 ? " · " : "").append("车间 ").append(workshop);
         if (planStart != null && !planStart.isBlank()) remark.append(remark.length() > 0 ? " · " : "").append("计划开工 ").append(planStart);
         if (planFinish != null && !planFinish.isBlank()) remark.append(remark.length() > 0 ? " · " : "").append("计划完工 ").append(planFinish);
-        if (remark.length() > 0) wo.setRemark(remark.toString());
+        if (remark.length() > 0) wo.setRemark(cut(remark.toString(), 500));
         if (creating) workOrderMapper.insert(wo); else workOrderMapper.updateById(wo);
         return creating ? "inserted" : "updated";
     }
@@ -530,6 +559,11 @@ public class KingdeeIntegrationService {
         if (s == null) return null;
         String v = s.trim();
         return (v.isEmpty() || "/".equals(v) || "-".equals(v)) ? null : v;
+    }
+
+    private String cut(String s, int maxLen) {
+        if (s == null) return null;
+        return s.length() <= maxLen ? s : s.substring(0, maxLen);
     }
 
     private LocalDate parseDate(String s) {

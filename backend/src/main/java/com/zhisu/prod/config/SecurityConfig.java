@@ -1,6 +1,7 @@
 package com.zhisu.prod.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zhisu.prod.integration.HubServiceTokenFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -25,6 +26,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class SecurityConfig {
     private final JwtAuthFilter jwtAuthFilter;
+    private final HubServiceTokenFilter hubServiceTokenFilter;
     private final ObjectMapper objectMapper;
 
     @Bean
@@ -42,12 +44,13 @@ public class SecurityConfig {
                                 "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**",
                                 "/actuator/health", "/actuator/info", "/actuator/prometheus",
                                 "/", "/index.html", "/assets/**", "/favicon.ico", "/error",
-                                "/login", "/dashboard", "/plans", "/planning", "/reports",
+                                "/login", "/p4", "/dashboard", "/plans", "/planning", "/reports", "/injection-reports",
                                 "/worklogs", "/attendance", "/orders", "/archives", "/admin", "/employee").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeJson(res, 401, "未登录或登录已过期"))
                         .accessDeniedHandler((req, res, e) -> writeJson(res, 403, "无权限执行该操作")))
+                .addFilterBefore(hubServiceTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
@@ -56,7 +59,12 @@ public class SecurityConfig {
         res.setStatus(code);
         res.setContentType(MediaType.APPLICATION_JSON_VALUE);
         res.setCharacterEncoding("UTF-8");
-        objectMapper.writeValue(res.getWriter(), Map.of("code", code, "message", message, "timestamp", System.currentTimeMillis()));
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("code", code);
+        body.put("bizCode", code == 401 ? "AUTH-1001" : "AUTH-1004");
+        body.put("message", message);
+        body.put("timestamp", System.currentTimeMillis());
+        objectMapper.writeValue(res.getWriter(), body);
     }
 
     @Bean

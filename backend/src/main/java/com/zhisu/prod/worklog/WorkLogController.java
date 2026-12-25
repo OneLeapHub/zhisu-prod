@@ -5,6 +5,9 @@ import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
 import com.zhisu.prod.order.WorkOrder;
 import com.zhisu.prod.order.WorkOrderMapper;
+import com.zhisu.prod.plan.PlanWorkOrderSyncService;
+import com.zhisu.prod.report.ProductionReport;
+import com.zhisu.prod.report.ReportBuilderService;
 import com.zhisu.prod.system.SettingService;
 import com.zhisu.prod.sync.SyncLog;
 import com.zhisu.prod.sync.SyncLogMapper;
@@ -27,6 +30,8 @@ public class WorkLogController {
     private final WorkOrderMapper workOrderMapper;
     private final SyncLogMapper syncLogMapper;
     private final SettingService settingService;
+    private final ReportBuilderService reportBuilderService;
+    private final PlanWorkOrderSyncService planWorkOrderSyncService;
 
     @GetMapping
     public ApiResponse<List<WorkLog>> list(@RequestParam String date) {
@@ -77,9 +82,12 @@ public class WorkLogController {
                 wo.setStatus("生产中");
                 if (wo.getStartDate() == null) wo.setStartDate(d);
                 workOrderMapper.updateById(wo);
+                planWorkOrderSyncService.syncOne(wo);
                 startedOrders.add(wo.getOrderNo());
             }
         }
+        // 报工记录保存后自动刷新当日生产报表草稿（无已发布计划时自动跳过）
+        reportBuilderService.generateDraft(d);
         settingService.put("worklogsSavedAt", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")), "报工记录保存时间");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("rows", saved);
@@ -92,16 +100,24 @@ public class WorkLogController {
     @Transactional
     public ApiResponse<Map<String, Object>> sync(@RequestBody(required = false) Map<String, Object> body) {
         String date = body == null ? null : text(body.get("date"), null);
-        LocalDate d = date == null || date.isBlank() ? LocalDate.now() : LocalDate.parse(date);
-        long count = mapper.selectCount(Wrappers.<WorkLog>lambdaQuery().eq(WorkLog::getLogDate, d));
+        LocalDate d = date == null || date.isBlank() ? com.zhisu.prod.common.BusinessDate.todayDate() : LocalDate.parse(date);
+        long workLogCount = mapper.selectCount(Wrappers.<WorkLog>lambdaQuery().eq(WorkLog::getLogDate, d));
+        ProductionReport report = reportBuilderService.generateDraft(d);
+        if (report == null) throw new BusinessException("当日暂无已发布生产计划，无法生成生产报表");
+        int reportRowCount = 0;
+        try {
+            reportRowCount = reportBuilderService.countRows(report);
+        } catch (Exception ignored) {
+            reportRowCount = (int) workLogCount;
+        }
         LocalDateTime now = LocalDateTime.now();
         SyncLog log = new SyncLog();
         log.setSource("WORK_LOG_REPORT");
         log.setDirection("push");
         log.setStatus("SUCCESS");
-        log.setTotalCount((int) count);
-        log.setSuccessCount((int) count);
-        log.setMessage("报工记录已同步至生产报表，日期 " + d);
+        log.setTotalCount((int) workLogCount);
+        log.setSuccessCount(reportRowCount);
+        log.setMessage("报工记录已同步至生产报表，日期 " + d + "，生成报表行 " + reportRowCount + " 条");
         log.setStartedAt(now);
         log.setFinishedAt(now);
         syncLogMapper.insert(log);
@@ -109,7 +125,10 @@ public class WorkLogController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", log.getId());
         result.put("syncLogId", log.getId());
-        result.put("syncedCount", count);
+        result.put("syncedCount", reportRowCount);
+        result.put("workLogCount", workLogCount);
+        result.put("reportId", report.getId());
+        result.put("reportVersion", report.getVersion());
         result.put("syncedAt", now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
         return ApiResponse.ok(result);
     }

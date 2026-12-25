@@ -9,36 +9,73 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e) {
-        return ResponseEntity.status(e.getCode() == 404 ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.fail(e.getCode(), e.getMessage()));
+    public ResponseEntity<Map<String, Object>> handleBusiness(BusinessException e) {
+        HttpStatus status = switch (e.getCode()) {
+            case 401 -> HttpStatus.UNAUTHORIZED;
+            case 403 -> HttpStatus.FORBIDDEN;
+            case 404 -> HttpStatus.NOT_FOUND;
+            case 409 -> HttpStatus.CONFLICT;
+            case 410 -> HttpStatus.GONE;
+            case 429 -> HttpStatus.TOO_MANY_REQUESTS;
+            case 502 -> HttpStatus.BAD_GATEWAY;
+            case 503 -> HttpStatus.SERVICE_UNAVAILABLE;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", e.getCode());
+        if (e.getBizCode() != null && !e.getBizCode().isBlank()) body.put("bizCode", e.getBizCode());
+        body.put("message", e.getMessage());
+        body.put("timestamp", System.currentTimeMillis());
+        return ResponseEntity.status(status).body(body);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ApiResponse<Void>> handleDenied(AccessDeniedException e) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse.fail(403, "无权限执行该操作"));
+    public ResponseEntity<Map<String, Object>> handleDenied(AccessDeniedException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 403);
+        body.put("bizCode", "AUTH-1004");
+        body.put("message", "无权限执行该操作");
+        body.put("timestamp", System.currentTimeMillis());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
 
     @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBadCredentials(BadCredentialsException e) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail(401, "用户名或密码错误"));
+    public ResponseEntity<Map<String, Object>> handleBadCredentials(BadCredentialsException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 401);
+        body.put("bizCode", "AUTH-1001");
+        body.put("message", "用户名或密码错误");
+        body.put("timestamp", System.currentTimeMillis());
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e) {
+    public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException e) {
         String msg = e.getBindingResult().getFieldErrors().stream()
                 .findFirst().map(f -> f.getField() + ": " + f.getDefaultMessage()).orElse("参数校验失败");
-        return ResponseEntity.badRequest().body(ApiResponse.fail(400, msg));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 400);
+        body.put("bizCode", "INTEG-2001");
+        body.put("message", msg);
+        body.put("timestamp", System.currentTimeMillis());
+        return ResponseEntity.badRequest().body(body);
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleOther(Exception e) {
+    public ResponseEntity<Map<String, Object>> handleOther(Exception e) {
         log.error("Unhandled server error", e);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ApiResponse.fail(500, "服务器内部错误：" + e.getMessage()));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 500);
+        body.put("message", "服务器内部错误：" + e.getMessage());
+        body.put("timestamp", System.currentTimeMillis());
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
     }
 }

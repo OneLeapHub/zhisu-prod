@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DatePicker, Button, Input, InputNumber, Select, Table, Tooltip, Drawer, Modal, Spin, Empty, message, Tag,
@@ -71,7 +72,7 @@ export default function AttendancePage() {
   const canEdit = hasRole('STAT', 'ADMIN');
 
   const [month, setMonth] = useState('2026-12');
-  const [today, setToday] = useState('2026-12-22');
+  const [today, setToday] = useState(beijingToday());
   const [att, setAtt] = useState<AttendanceResponse | null>(null);
   const [group, setGroup] = useState<GroupKey>('mgmt');
   const [loading, setLoading] = useState(false);
@@ -167,7 +168,7 @@ export default function AttendancePage() {
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
       const m = b?.attendanceMonth || '2026-12';
-      const t = b?.today || '2026-12-22';
+      const t = b?.today || beijingToday();
       setToday(t);
       setMonth(m);
       load(m);

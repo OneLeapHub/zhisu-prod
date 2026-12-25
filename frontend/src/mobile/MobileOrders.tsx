@@ -28,15 +28,23 @@ export default function MobileOrders() {
   const load = async (status = statusFilter, kw = keyword) => {
     setLoading(true);
     try {
-      const res = await api.get<any>('/work-orders', {
-        params: {
-          size: 200,
-          page: 1,
-          status: status === '全部' ? undefined : status,
-          keyword: kw || undefined,
-        },
-      });
-      setRows(res?.records || []);
+      const all: WorkOrder[] = [];
+      let page = 1;
+      while (true) {
+        const res = await api.get<any>('/work-orders', {
+          params: {
+            size: 500,
+            page,
+            status: status === '全部' ? undefined : status,
+            keyword: kw || undefined,
+          },
+        });
+        const records = res?.records || [];
+        all.push(...records);
+        if (!records.length || all.length >= Number(res?.total || 0)) break;
+        page++;
+      }
+      setRows(all);
     } catch {
       message.error('工单加载失败');
     } finally {
@@ -76,7 +84,7 @@ export default function MobileOrders() {
   const syncOrders = async () => {
     setSyncing(true);
     try {
-      const res = await api.post<any>('/kingdee/work-orders/sync');
+      const res = await api.post<any>('/kingdee/work-orders/sync', {}, { timeout: 300000 });
       message.success(`工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       await load();
     } finally {
@@ -191,7 +199,7 @@ export default function MobileOrders() {
                   <div className="m-kv-grid two">
                     <div><span>客户</span><b>{row.customer || '—'}</b></div>
                     <div><span>物料</span><b>{row.material || '—'}</b></div>
-                    <div><span>开工日期</span><b>{row.startDate || '—'}</b></div>
+                    <div><span>实际开工日期</span><b>{row.actualStartDate || '—'}</b></div>
                     <div><span>完工日期</span><b>{row.finishDate || '—'}</b></div>
                   </div>
                   <div className="m-order-progress-top">

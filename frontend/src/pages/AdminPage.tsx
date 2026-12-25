@@ -60,6 +60,14 @@ interface SyncRow {
   startedAt: string;
 }
 
+interface FeishuView {
+  viewId: string;
+  viewName: string;
+  viewType: string;
+  recordCount: number;
+  syncedAt?: string;
+}
+
 interface FeishuConfig {
   appId: string;
   appSecretConfigured: boolean;
@@ -68,6 +76,7 @@ interface FeishuConfig {
   tableName: string;
   configured: boolean;
   recordCount: number;
+  views?: FeishuView[];
   lastSyncAt: string;
   lastSyncCount: string;
   lastSyncMessage: string;
@@ -97,7 +106,14 @@ const ROLE_CARDS = [
     title: '车间统计',
     icon: <ToolOutlined />,
     desc: '负责日常数据录入与核对，覆盖考勤、工单、报工记录与生产报表。',
-    perms: ['工作台', '生产报表', '报工记录', '考勤管理', '工单管理', '生产计划', '基础档案'],
+    perms: ['工作台', '生产报表', '报工记录', '注塑车间工作明细', '考勤管理', '工单管理', '生产计划', '基础档案'],
+  },
+  {
+    role: 'MANAGER',
+    title: '管理员',
+    icon: <TeamOutlined />,
+    desc: '负责 PC 端注塑报工管理，查看、筛选、导出和删除员工提交的注塑报工记录。',
+    perms: ['注塑报工管理', '查看详情', '导出明细', '删除记录'],
   },
   {
     role: 'EMPLOYEE',
@@ -120,6 +136,7 @@ const PERMISSION_MATRIX = [
   { module: '注塑报工（员工端）', SUPERVISOR: false, STAT: false, ADMIN: true, EMPLOYEE: true },
   { module: '生产报表', SUPERVISOR: true, STAT: true, ADMIN: true, EMPLOYEE: false },
   { module: '报工记录', SUPERVISOR: false, STAT: true, ADMIN: true, EMPLOYEE: false },
+  { module: '注塑报工管理 / 注塑车间工作明细', SUPERVISOR: false, STAT: true, MANAGER: true, ADMIN: true, EMPLOYEE: false },
   { module: '考勤管理', SUPERVISOR: false, STAT: true, ADMIN: true, EMPLOYEE: false },
   { module: '工单管理', SUPERVISOR: false, STAT: true, ADMIN: true, EMPLOYEE: false },
   { module: '生产计划', SUPERVISOR: true, STAT: true, ADMIN: true, EMPLOYEE: false },
@@ -171,8 +188,10 @@ export default function AdminPage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
 
   const [feishuConfig, setFeishuConfig] = useState<FeishuConfig | null>(null);
-  const [feishuForm, setFeishuForm] = useState({ appId: '', appSecret: '', appToken: '', tableId: '', tableName: '注塑报工明细' });
+  const [feishuForm, setFeishuForm] = useState({ appId: '', appSecret: '', appToken: '', tableId: '', tableName: '注塑工作明细' });
   const [feishuTables, setFeishuTables] = useState<FeishuTableOption[]>([]);
+  const [feishuViews, setFeishuViews] = useState<FeishuView[]>([]);
+  const [feishuViewId, setFeishuViewId] = useState('');
   const [feishuRecords, setFeishuRecords] = useState<FeishuRecords>({ total: 0, columns: [], rows: [] });
   const [feishuLoading, setFeishuLoading] = useState(false);
   const [feishuTablesLoading, setFeishuTablesLoading] = useState(false);
@@ -201,12 +220,13 @@ export default function AdminPage() {
       setAuditLogs(al || []);
       setSyncLogs(sl || []);
       setFeishuConfig(fc);
+      setFeishuViews(fc?.views || []);
       setFeishuForm({
         appId: fc?.appId || '',
         appSecret: '',
         appToken: fc?.appToken || '',
         tableId: fc?.tableId || '',
-        tableName: fc?.tableName || '注塑报工明细',
+        tableName: fc?.tableName || '注塑工作明细',
       });
       setFeishuRecords(fr || { total: 0, columns: [], rows: [] });
     } finally {
@@ -329,7 +349,7 @@ export default function AdminPage() {
     appSecret: feishuForm.appSecret.trim(),
     appToken: feishuForm.appToken.trim(),
     tableId: feishuForm.tableId || '',
-    tableName: feishuForm.tableName.trim() || '注塑报工明细',
+    tableName: feishuForm.tableName.trim() || '注塑工作明细',
   });
 
   const loadFeishuTables = async (silent = false) => {
@@ -417,18 +437,21 @@ export default function AdminPage() {
         tableId: feishuForm.tableId || cfg.tableId,
         tableName: feishuForm.tableName || cfg.tableName,
       });
-      message.success(res?.message || '飞书多维表格读取完成');
+      message.success(res?.message || '飞书多维表格全部视图读取完成');
       setFeishuKeyword('');
+      setFeishuViewId('');
       await loadAll();
     } finally {
       setFeishuSyncing(false);
     }
   };
 
-  const searchFeishuRecords = async (val = feishuKeyword) => {
+  const searchFeishuRecords = async (val = feishuKeyword, viewId = feishuViewId) => {
     setFeishuLoading(true);
     try {
-      const res = await api.get<FeishuRecords>('/admin/feishu/records', { params: { limit: 500, keyword: val || undefined } });
+      const res = await api.get<FeishuRecords>('/admin/feishu/records', {
+        params: { limit: 500, keyword: val || undefined, viewId: viewId || undefined },
+      });
       setFeishuRecords(res || { total: 0, columns: [], rows: [] });
     } finally {
       setFeishuLoading(false);
@@ -622,7 +645,7 @@ export default function AdminPage() {
             <div className="admin-panel-head">
               <div>
                 <h2>角色与权限</h2>
-                <p>三个角色按职责划分菜单与操作权限，系统管理员拥有全部模块和系统管理能力</p>
+                <p>各角色按职责划分菜单与操作权限，管理员负责注塑报工管理，系统管理员拥有全部模块和系统管理能力</p>
               </div>
             </div>
             <div className="admin-role-grid">
@@ -652,6 +675,7 @@ export default function AdminPage() {
                     <th>车间主管</th>
                     <th>车间统计</th>
                     <th>车间员工</th>
+                    <th>管理员</th>
                     <th>系统管理员</th>
                   </tr>
                 </thead>
@@ -662,6 +686,7 @@ export default function AdminPage() {
                       <td>{row.SUPERVISOR ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
                       <td>{row.STAT ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
                       <td>{row.EMPLOYEE ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
+                      <td>{row.MANAGER ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
                       <td>{row.ADMIN ? <CheckCircleFilled className="yes" /> : <MinusCircleOutlined className="no" />}</td>
                     </tr>
                   ))}
@@ -738,7 +763,7 @@ export default function AdminPage() {
               <div className="admin-panel-head">
                 <div>
                   <h2>飞书多维表格连接</h2>
-                  <p>配置飞书自建应用凭证与多维表格链接，读取「注塑报工明细」数据；系统每 30 分钟会自动同步一次</p>
+                  <p>配置飞书自建应用凭证与多维表格链接，自动读取「注塑工作明细」下的全部视图；系统每 30 分钟会自动同步一次</p>
                 </div>
                 {feishuConfig?.configured
                   ? <Tag color="success" className="admin-feishu-tag">已配置</Tag>
@@ -792,7 +817,7 @@ export default function AdminPage() {
                     style={{ width: '100%' }}
                     showSearch
                     allowClear
-                    placeholder="获取数据表后选择，默认自动匹配「注塑报工明细」"
+                    placeholder="获取数据表后选择，默认自动匹配「注塑工作明细」"
                     value={feishuForm.tableId || undefined}
                     onChange={(v) => pickFeishuTable(v || '')}
                     options={feishuTables.map((t) => ({ value: t.tableId, label: t.name }))}
@@ -803,7 +828,7 @@ export default function AdminPage() {
                 <label>
                   <span>自动匹配表名</span>
                   <Input
-                    placeholder="注塑报工明细"
+                    placeholder="注塑工作明细"
                     value={feishuForm.tableName}
                     onChange={(e) => setFeishuForm((f) => ({ ...f, tableName: e.target.value }))}
                   />
@@ -814,23 +839,34 @@ export default function AdminPage() {
                 <Button onClick={() => saveFeishu()} loading={feishuSaving}>保存配置</Button>
                 <Button onClick={testFeishu} loading={feishuTesting}>测试连接</Button>
                 <Button type="primary" icon={<CloudDownloadOutlined />} onClick={syncFeishu} loading={feishuSyncing}>
-                  立即读取数据
+                  立即读取全部视图
                 </Button>
               </div>
+
+              {feishuViews.length > 0 && (
+                <div className="admin-feishu-tips">
+                  <b>已同步视图（{feishuViews.length} 个）</b>
+                  <Space wrap size={6}>
+                    {feishuViews.map((v) => (
+                      <Tag key={v.viewId}>{v.viewName} · {v.recordCount} 条</Tag>
+                    ))}
+                  </Space>
+                </div>
+              )}
 
               <div className="admin-feishu-tips">
                 <b>接入步骤</b>
                 <span>1. 在飞书开放平台创建企业自建应用，并开通「多维表格」读取权限（bitable:app:readonly 或 bitable:app）。</span>
                 <span>2. 将飞书应用添加为该多维表格的协作者（至少可阅读），否则会提示无权限。</span>
-                <span>3. 复制多维表格链接粘贴到上方，点击「获取数据表」，选择「注塑报工明细」。</span>
-                <span>4. 点击「测试连接」确认凭证可用，再点击「立即读取数据」同步到本系统。</span>
+                <span>3. 复制多维表格链接粘贴到上方，点击「获取数据表」，选择「注塑工作明细」。</span>
+                <span>4. 点击「测试连接」确认凭证可用，再点击「立即读取全部视图」同步到本系统。</span>
               </div>
             </div>
 
             <div className="admin-panel">
               <div className="admin-panel-head">
                 <div>
-                  <h2>注塑报工明细 · 数据预览</h2>
+                  <h2>注塑工作明细 · 数据预览</h2>
                   <p>
                     共读取 <b>{feishuRecords.total}</b> 条记录
                     {feishuConfig?.tableName ? ` · 来源表：${feishuConfig.tableName}` : ''}
@@ -838,6 +874,16 @@ export default function AdminPage() {
                   </p>
                 </div>
                 <Space wrap>
+                  {feishuViews.length > 0 && (
+                    <Select
+                      style={{ width: 200 }}
+                      allowClear
+                      placeholder="按视图筛选"
+                      value={feishuViewId || undefined}
+                      onChange={(v) => { const id = v || ''; setFeishuViewId(id); searchFeishuRecords(feishuKeyword, id); }}
+                      options={feishuViews.map((v) => ({ value: v.viewId, label: `${v.viewName}（${v.recordCount}）` }))}
+                    />
+                  )}
                   <Input.Search
                     allowClear
                     placeholder="搜索记录内容"
@@ -945,6 +991,7 @@ export default function AdminPage() {
               <Select options={[
                 { value: 'SUPERVISOR', label: '车间主管' },
                 { value: 'STAT', label: '车间统计' },
+                { value: 'MANAGER', label: '管理员' },
                 { value: 'EMPLOYEE', label: '车间员工' },
                 { value: 'ADMIN', label: '系统管理员' },
               ]} />

@@ -6,6 +6,7 @@ import com.zhisu.prod.archive.ArchiveRecordMapper;
 import com.zhisu.prod.auth.SysUser;
 import com.zhisu.prod.auth.SysUserMapper;
 import com.zhisu.prod.common.ApiResponse;
+import com.zhisu.prod.common.BusinessDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,8 +32,12 @@ public class BootstrapController {
     @GetMapping("/bootstrap")
     public ApiResponse<Map<String, Object>> bootstrap() {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("today", settingService.get("businessDate", businessDate));
-        result.put("attendanceMonth", settingService.get("attendanceMonth", attendanceMonth));
+        String today = BusinessDate.today();
+        if (!today.equals(settingService.get("businessDate", ""))) {
+            settingService.put("businessDate", today, "系统业务日期（按北京时间自动同步）");
+        }
+        result.put("today", today);
+        result.put("attendanceMonth", today.substring(0, 7));
         result.put("meta", settingService.all());
         Map<String, Long> archiveCounts = new LinkedHashMap<>();
         for (String seg : new String[]{"person", "packaging", "product", "equipment"}) {

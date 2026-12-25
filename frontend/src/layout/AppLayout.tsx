@@ -1,9 +1,11 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useState } from 'react';
 import { Layout, Menu, Dropdown, Avatar, Tag, Space, Button, Grid } from 'antd';
 import {
   DashboardOutlined, ScheduleOutlined, ProjectOutlined, BarChartOutlined,
   FormOutlined, CalendarOutlined, ProfileOutlined, DatabaseOutlined,
   SettingOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, UserOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../auth';
@@ -27,7 +29,7 @@ function DesktopLayout() {
   const location = useLocation();
   const screens = useBreakpoint();
   const [collapsed, setCollapsed] = useState(false);
-  const [today, setToday] = useState('2026-12-22');
+  const [today, setToday] = useState(beijingToday());
   const [openKeys, setOpenKeys] = useState<string[]>(['report-group']);
 
   useEffect(() => {
@@ -39,15 +41,21 @@ function DesktopLayout() {
   }, [screens.lg]);
 
   useEffect(() => {
-    if (location.pathname === '/reports' || location.pathname === '/worklogs') {
+    if (location.pathname === '/reports' || location.pathname === '/worklogs' || (location.pathname === '/injection-reports' && hasRole('STAT'))) {
       setOpenKeys((keys) => (keys.includes('report-group') ? keys : [...keys, 'report-group']));
     }
   }, [location.pathname]);
 
   const canStat = hasRole('STAT', 'ADMIN');
   const isEmployee = hasRole('EMPLOYEE');
+  const isManager = hasRole('MANAGER');
+  const isViewer = hasRole('VIEWER');
   const menuItems: any[] = isEmployee ? [
     { key: '/employee', icon: <FormOutlined />, label: '注塑报工' },
+  ] : isManager ? [
+    { key: '/injection-reports', icon: <FileTextOutlined />, label: '注塑报工管理' },
+  ] : isViewer ? [
+    { key: '/injection-reports', icon: <FileTextOutlined />, label: '注塑车间工作明细' },
   ] : [
     { key: '/dashboard', icon: <DashboardOutlined />, label: '工作台' },
     canStat
@@ -61,12 +69,18 @@ function DesktopLayout() {
           },
           children: [
             { key: '/worklogs', icon: <FormOutlined />, label: '报工记录' },
+            ...(hasRole('STAT') ? [
+              { key: '/injection-reports', icon: <FileTextOutlined />, label: '注塑车间工作明细' },
+            ] : []),
           ],
         }
       : { key: '/reports', icon: <BarChartOutlined />, label: '生产报表' },
     ...(canStat ? [
       { key: '/attendance', icon: <CalendarOutlined />, label: '考勤管理' },
       { key: '/orders', icon: <ProfileOutlined />, label: '工单管理' },
+    ] : []),
+    ...(hasRole('ADMIN') ? [
+      { key: '/injection-reports', icon: <FileTextOutlined />, label: '注塑报工管理' },
     ] : []),
     { key: '/plans', icon: <ScheduleOutlined />, label: '生产计划' },
     ...(hasRole('SUPERVISOR', 'ADMIN') ? [

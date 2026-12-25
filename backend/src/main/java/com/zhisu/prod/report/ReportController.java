@@ -22,6 +22,7 @@ import java.util.*;
 public class ReportController {
     private final ProductionReportMapper mapper;
     private final ObjectMapper objectMapper;
+    private final ReportBuilderService reportBuilderService;
 
     @Value("${app.business-date:2026-12-22}")
     private String businessDate;
@@ -30,6 +31,9 @@ public class ReportController {
     public ApiResponse<Map<String, Object>> current(@RequestParam(required = false) String date) {
         LocalDate d = parseDate(date);
         ProductionReport report = latest(d);
+        if (report == null) {
+            report = reportBuilderService.generateDraft(d);
+        }
         if (report == null) {
             Map<String, Object> empty = new LinkedHashMap<>();
             empty.put("reportDate", d.toString());
@@ -105,7 +109,11 @@ public class ReportController {
         String date = body == null ? null : str(body.get("date"));
         LocalDate d = parseDate(date);
         ProductionReport report = latest(d);
-        if (report == null) throw new BusinessException("当前日期暂无报表");
+        if (report == null || "草稿".equals(report.getStatus())) {
+            ProductionReport generated = reportBuilderService.generateDraft(d);
+            if (generated != null) report = generated;
+        }
+        if (report == null) throw new BusinessException("当前日期暂无已发布生产计划，无法生成报表");
         return ApiResponse.ok(toView(report));
     }
 
@@ -156,7 +164,7 @@ public class ReportController {
     }
 
     private LocalDate parseDate(String date) {
-        return date == null || date.isBlank() ? LocalDate.parse(businessDate) : LocalDate.parse(date);
+        return date == null || date.isBlank() ? com.zhisu.prod.common.BusinessDate.todayDate() : LocalDate.parse(date);
     }
 
     private String currentUser() {

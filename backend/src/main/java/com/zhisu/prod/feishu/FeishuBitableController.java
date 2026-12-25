@@ -41,7 +41,7 @@ public class FeishuBitableController {
         }
         settingService.put("feishuBitableAppToken", appToken, "飞书多维表格 app_token");
         settingService.put("feishuBitableTableId", tableId, "飞书多维表格数据表 ID");
-        settingService.put("feishuBitableTableName", tableName.isBlank() ? "注塑报工明细" : tableName, "飞书多维表格数据表名称");
+        settingService.put("feishuBitableTableName", tableName.isBlank() ? "注塑工作明细" : tableName, "飞书多维表格数据表名称");
         return ApiResponse.ok(feishuService.configView());
     }
 
@@ -52,6 +52,16 @@ public class FeishuBitableController {
         String appSecret = pick(req.get("appSecret"), feishuService.appSecret());
         String appToken = pick(req.get("appToken"), feishuService.appToken());
         return ApiResponse.ok(feishuService.listTables(appId, appSecret, appToken));
+    }
+
+    @PostMapping("/views")
+    public ApiResponse<List<Map<String, Object>>> remoteViews(@RequestBody(required = false) Map<String, Object> body) throws Exception {
+        Map<String, Object> req = body == null ? Map.of() : body;
+        String appId = pick(req.get("appId"), feishuService.appId());
+        String appSecret = pick(req.get("appSecret"), feishuService.appSecret());
+        String appToken = pick(req.get("appToken"), feishuService.appToken());
+        String tableId = pick(req.get("tableId"), feishuService.tableId());
+        return ApiResponse.ok(feishuService.listViews(appId, appSecret, appToken, tableId));
     }
 
     @PostMapping("/test")
@@ -79,10 +89,16 @@ public class FeishuBitableController {
         return ApiResponse.ok(merged);
     }
 
+    @GetMapping("/views")
+    public ApiResponse<List<Map<String, Object>>> views() {
+        return ApiResponse.ok(feishuService.views());
+    }
+
     @GetMapping("/records")
     public ApiResponse<Map<String, Object>> records(@RequestParam(required = false) String keyword,
+                                                    @RequestParam(required = false) String viewId,
                                                     @RequestParam(required = false, defaultValue = "200") int limit) {
-        return ApiResponse.ok(feishuService.records(keyword, limit));
+        return ApiResponse.ok(feishuService.records(keyword, limit, viewId));
     }
 
     private String pick(Object value, String fallback) {

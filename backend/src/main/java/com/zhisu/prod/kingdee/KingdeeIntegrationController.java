@@ -1,10 +1,12 @@
 package com.zhisu.prod.kingdee;
 
 import com.zhisu.prod.common.ApiResponse;
+import com.zhisu.prod.plan.PlanWorkOrderSyncService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -13,6 +15,7 @@ import java.util.Map;
 @PreAuthorize("hasAnyRole('STAT','ADMIN')")
 public class KingdeeIntegrationController {
     private final KingdeeIntegrationService service;
+    private final PlanWorkOrderSyncService planWorkOrderSyncService;
 
     @GetMapping("/config")
     public ApiResponse<Map<String, Object>> config() {
@@ -32,6 +35,15 @@ public class KingdeeIntegrationController {
 
     @PostMapping("/work-orders/sync")
     public ApiResponse<Map<String, Object>> syncWorkOrders() {
-        return ApiResponse.ok(service.syncWorkOrders());
+        Map<String, Object> result = new LinkedHashMap<>(service.syncWorkOrders());
+        // 金蝶工单拉取完成后，自动串联同步排产编制的可用工单
+        try {
+            Map<String, Object> planResult = planWorkOrderSyncService.syncFromWorkOrders();
+            result.put("planWorkOrderTotal", planResult.get("totalCount"));
+            result.put("planWorkOrderMessage", planResult.get("message"));
+        } catch (Exception e) {
+            result.put("planWorkOrderMessage", "可用工单同步失败：" + e.getMessage());
+        }
+        return ApiResponse.ok(result);
     }
 }

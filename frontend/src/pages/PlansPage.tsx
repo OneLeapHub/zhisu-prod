@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { beijingToday } from '../beijingDate';
+import React, { useEffect, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, Modal, Form, InputNumber, Input, Select, Drawer, Popconfirm, message, Empty, Spin, Descriptions, Upload, Image as AntImage } from 'antd';
 import { EditOutlined, HistoryOutlined, ReloadOutlined, RollbackOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -26,7 +27,7 @@ export default function PlansPage() {
   const { hasRole } = useAuth();
   const navigate = useNavigate();
   const canEdit = hasRole('SUPERVISOR', 'ADMIN');
-  const [date, setDate] = useState('2026-12-22');
+  const [date, setDate] = useState(beijingToday());
   const [plan, setPlan] = useState<ProductionPlan | null>(null);
   const [loading, setLoading] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
@@ -79,19 +80,13 @@ export default function PlansPage() {
 
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
+      const d = b?.today || beijingToday();
       setDate(d);
       load(d);
     }).catch(() => load(date));
   }, []);
 
   const items = plan?.items || [];
-  const stats = useMemo(() => {
-    const req = items.reduce((s, i) => s + num(i.reqQty), 0);
-    const qty = items.reduce((s, i) => s + num(i.qty), 0);
-    const changed = items.filter((i) => num(i.qty) !== num(i.reqQty)).length;
-    return { req, qty, delta: qty - req, changed };
-  }, [items]);
 
   const openChange = (item: PlanItem) => {
     setCurrentItem(item);
@@ -228,29 +223,6 @@ export default function PlansPage() {
         </Space>
       </div>
 
-      <div className="stat-grid">
-        <div className="stat-card">
-          <div className="stat-label">排产明细</div>
-          <div className="stat-value">{items.length}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>条</span></div>
-          <div className="stat-hint">状态：{plan?.status || '未发布'}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">需求数量合计</div>
-          <div className="stat-value">{stats.req.toLocaleString()}</div>
-          <div className="stat-hint">金蝶工单原始需求（固定不变）</div>
-        </div>
-        <div className="stat-card accent">
-          <div className="stat-label">当前生效数量</div>
-          <div className="stat-value">{stats.qty.toLocaleString()}</div>
-          <div className="stat-hint">= 需求数量 + 变更差额</div>
-        </div>
-        <div className="stat-card warn">
-          <div className="stat-label">已调整明细 / 净变更</div>
-          <div className="stat-value">{stats.changed}<span style={{ fontSize: 13, fontWeight: 500, marginLeft: 4 }}>条</span></div>
-          <div className="stat-hint">净变更差额 {stats.delta > 0 ? '+' : ''}{stats.delta}</div>
-        </div>
-      </div>
-
       <div className="panel">
         <Spin spinning={loading}>
           <Table<PlanItem>
@@ -259,7 +231,7 @@ export default function PlansPage() {
             pagination={false}
             dataSource={items}
             locale={{ emptyText: <Empty description="当日暂无已发布计划，请到“排产编制”发布" /> }}
-            scroll={{ x: 1560 }}
+            scroll={{ x: 1840 }}
             columns={[
               { title: '机台', dataIndex: 'machine', width: 66, fixed: 'left' },
               { title: '机台状态', dataIndex: 'machineState', width: 88, render: (v) => <Tag color={v === '生产' ? 'green' : v === '待调机' ? 'orange' : 'default'}>{v || '—'}</Tag> },
@@ -277,9 +249,9 @@ export default function PlansPage() {
                   </Button>
                 ) : <span style={{ color: '#94a3b8' }}>机台登记</span>),
               },
-              { title: '产品名称', dataIndex: 'name', width: 170, ellipsis: true },
-              { title: '原料', dataIndex: 'material', width: 80 },
-              { title: '规格', dataIndex: 'spec', width: 150, ellipsis: true },
+              { title: '产品名称', dataIndex: 'name', width: 220, render: (v) => <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{v}</span> },
+              { title: '原料', dataIndex: 'material', width: 160, render: (v) => <span style={{ display: 'block', whiteSpace: 'normal', wordBreak: 'break-all', lineHeight: 1.6 }}>{v || '—'}</span> },
+              { title: '规格', dataIndex: 'spec', width: 190, render: (v) => <span style={{ display: 'block', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.6 }}>{v || '—'}</span> },
               { title: '需求数量', dataIndex: 'reqQty', width: 84, align: 'right' },
               { title: '当前数量', dataIndex: 'qty', width: 84, align: 'right', render: (v) => <b>{v}</b> },
               {

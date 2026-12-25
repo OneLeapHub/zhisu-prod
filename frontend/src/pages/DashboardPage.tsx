@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Row, Col, Button, Table, Tag, Space, Spin, Empty } from 'antd';
 import { useNavigate } from 'react-router-dom';
@@ -13,7 +14,7 @@ export default function DashboardPage() {
   const { hasRole } = useAuth();
   const canStat = hasRole('STAT', 'ADMIN');
   const [loading, setLoading] = useState(true);
-  const [today, setToday] = useState('2026-12-22');
+  const [today, setToday] = useState(beijingToday());
   const [plan, setPlan] = useState<ProductionPlan | null>(null);
   const [report, setReport] = useState<CurrentReport | null>(null);
   const [orders, setOrders] = useState<WorkOrder[]>([]);
@@ -26,7 +27,7 @@ export default function DashboardPage() {
       setLoading(true);
       try {
         const boot = await api.get<any>('/bootstrap');
-        const t = boot?.today || '2026-12-22';
+        const t = boot?.today || beijingToday();
         setToday(t);
         setMeta(boot?.meta || {});
         const [p, r, o, pl, ch] = await Promise.all([
@@ -174,7 +175,7 @@ export default function DashboardPage() {
               { title: '机台', dataIndex: 'machine', width: 68 },
               { title: '机台状态', dataIndex: 'machineState', width: 90, render: (v) => <Tag>{v || '—'}</Tag> },
               { title: '工单号', dataIndex: 'woNo', width: 140 },
-              { title: '产品名称', dataIndex: 'name', width: 160, ellipsis: true },
+              { title: '产品名称', dataIndex: 'name', width: 200, render: (v) => <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{v}</span> },
               { title: '原料', dataIndex: 'material', width: 86 },
               { title: '需求数量', dataIndex: 'reqQty', width: 86, align: 'right' },
               { title: '当前数量', dataIndex: 'qty', width: 86, align: 'right', render: (v, r) => <b style={{ color: v !== r.reqQty ? '#c2413b' : undefined }}>{v}</b> },

@@ -7,6 +7,7 @@ import com.zhisu.prod.auth.SysUser;
 import com.zhisu.prod.auth.SysUserMapper;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
+import com.zhisu.prod.integration.HubIdentityService;
 import com.zhisu.prod.order.WorkOrder;
 import com.zhisu.prod.order.WorkOrderMapper;
 import com.zhisu.prod.sync.SyncLog;
@@ -39,6 +40,7 @@ public class AdminController {
     private final SyncLogMapper syncLogMapper;
     private final ArchiveRecordMapper archiveRecordMapper;
     private final WorkOrderMapper workOrderMapper;
+    private final HubIdentityService hubIdentityService;
 
     @Value("${app.business-date:2026-12-22}")
     private String defaultBusinessDate;
@@ -49,7 +51,7 @@ public class AdminController {
     @Value("${app.feishu.app-secret:}")
     private String feishuAppSecret;
 
-    private static final Set<String> ROLES = Set.of("SUPERVISOR", "STAT", "ADMIN", "EMPLOYEE");
+    private static final Set<String> ROLES = Set.of("SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE");
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     @Data
@@ -82,7 +84,7 @@ public class AdminController {
         result.put("totalUsers", total);
         result.put("activeUsers", active);
         Map<String, Long> roleCounts = new LinkedHashMap<>();
-        for (String role : new String[]{"SUPERVISOR", "STAT", "ADMIN", "EMPLOYEE"}) {
+        for (String role : new String[]{"SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE"}) {
             roleCounts.put(role, userMapper.selectCount(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getRole, role)));
         }
         result.put("roleCounts", roleCounts);
@@ -90,8 +92,8 @@ public class AdminController {
         result.put("orderCount", workOrderMapper.selectCount(null));
         result.put("pendingOrders", workOrderMapper.selectCount(Wrappers.<WorkOrder>lambdaQuery().eq(WorkOrder::getStatus, "待开工")));
         result.put("inProgressOrders", workOrderMapper.selectCount(Wrappers.<WorkOrder>lambdaQuery().eq(WorkOrder::getStatus, "生产中")));
-        result.put("businessDate", settingService.get("businessDate", defaultBusinessDate));
-        result.put("attendanceMonth", settingService.get("attendanceMonth", defaultAttendanceMonth));
+        result.put("businessDate", com.zhisu.prod.common.BusinessDate.today());
+        result.put("attendanceMonth", com.zhisu.prod.common.BusinessDate.today().substring(0, 7));
         Map<String, Object> integrations = new LinkedHashMap<>();
         String feishuId = settingService.get("feishuAppId", feishuAppId);
         String feishuSecret = settingService.get("feishuAppSecret", feishuAppSecret);
@@ -163,6 +165,8 @@ public class AdminController {
         target.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(target);
         audit("编辑用户", "用户", String.valueOf(id), "修改账号 " + target.getUsername() + " 为 " + roleLabel(role) + (newStatus == 0 ? "（停用）" : ""));
+        // 触发 3：本地角色/状态变更后即时回传角色全量快照
+        hubIdentityService.reportRolesQuietly();
         return ApiResponse.ok(userView(userMapper.selectById(id)));
     }
 
@@ -193,6 +197,7 @@ public class AdminController {
         target.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(target);
         audit(status == 1 ? "启用账号" : "停用账号", "用户", String.valueOf(id), target.getUsername() + " " + (status == 1 ? "已启用" : "已停用"));
+        hubIdentityService.reportRolesQuietly();
         return ApiResponse.ok(userView(userMapper.selectById(id)));
     }
 
@@ -207,14 +212,15 @@ public class AdminController {
         }
         userMapper.deleteById(id);
         audit("删除用户", "用户", String.valueOf(id), "删除账号 " + target.getUsername());
+        hubIdentityService.reportRolesQuietly();
         return ApiResponse.ok();
     }
 
     @GetMapping("/settings")
     public ApiResponse<Map<String, Object>> settings() {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("businessDate", settingService.get("businessDate", defaultBusinessDate));
-        result.put("attendanceMonth", settingService.get("attendanceMonth", defaultAttendanceMonth));
+        result.put("businessDate", com.zhisu.prod.common.BusinessDate.today());
+        result.put("attendanceMonth", com.zhisu.prod.common.BusinessDate.today().substring(0, 7));
         return ApiResponse.ok(result);
     }
 
@@ -320,6 +326,7 @@ public class AdminController {
         return switch (role) {
             case "SUPERVISOR" -> "车间主管";
             case "STAT" -> "车间统计";
+            case "MANAGER" -> "管理员";
             case "ADMIN" -> "系统管理员";
             case "EMPLOYEE" -> "车间员工";
             default -> role;

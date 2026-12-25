@@ -15,6 +15,13 @@ const STATUS_COLOR: Record<string, string> = { 待开工: 'default', 生产中: 
 const ORDER_TYPES = ['全部', '工单', '桶单'] as const;
 const isBucketOrder = (row: WorkOrder) => String(row.name || '').includes('桶');
 
+const compareDate = (a?: string | null, b?: string | null) => {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  return dayjs(a).valueOf() - dayjs(b).valueOf();
+};
+
 export default function OrdersPage() {
   const { hasRole } = useAuth();
   const navigate = useNavigate();
@@ -40,15 +47,23 @@ export default function OrdersPage() {
   const load = async (status = statusFilter, kw = keyword) => {
     setLoading(true);
     try {
-      const res = await api.get<any>('/work-orders', {
-        params: {
-          size: 200,
-          page: 1,
-          status: status === '全部' ? undefined : status,
-          keyword: kw || undefined,
-        },
-      });
-      setRows(res?.records || []);
+      const all: WorkOrder[] = [];
+      let page = 1;
+      while (true) {
+        const res = await api.get<any>('/work-orders', {
+          params: {
+            size: 500,
+            page,
+            status: status === '全部' ? undefined : status,
+            keyword: kw || undefined,
+          },
+        });
+        const records = res?.records || [];
+        all.push(...records);
+        if (!records.length || all.length >= Number(res?.total || 0)) break;
+        page++;
+      }
+      setRows(all);
     } finally {
       setLoading(false);
     }
@@ -126,7 +141,7 @@ export default function OrdersPage() {
   const syncOrders = async () => {
     setSyncing(true);
     try {
-      const res = await api.post<any>('/kingdee/work-orders/sync');
+      const res = await api.post<any>('/kingdee/work-orders/sync', {}, { timeout: 300000 });
       message.success(res?.message || `工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       await load();
     } finally {
@@ -146,13 +161,16 @@ export default function OrdersPage() {
       token: '',
       authHeader: cfg?.authHeader ?? 'x-service-token',
       authPrefix: cfg?.authPrefix ?? '',
+      dateFrom: dayjs(cfg?.dateFrom || '2026-08-01'),
+      dateTo: dayjs(cfg?.dateTo || '2027-02-28'),
     });
     setKdOpen(true);
   };
 
   const kingdeePayload = async () => {
     const v = await kdForm.validateFields();
-    return { ...v, clientSecret: v.clientSecret || '', token: v.token || '' };
+    const fmtDay = (d: any) => (d && typeof d.format === 'function' ? d.format('YYYY-MM-DD') : d);
+    return { ...v, dateFrom: fmtDay(v.dateFrom), dateTo: fmtDay(v.dateTo), clientSecret: v.clientSecret || '', token: v.token || '' };
   };
 
   const saveKingdee = async (silent = false) => {
@@ -184,9 +202,8 @@ export default function OrdersPage() {
   const doExport = () => {
     if (!filteredRows.length) return message.info('暂无工单可导出');
     exportExcel(filteredRows.map((r) => ({
-      工单号: r.orderNo, 客户: r.customer, 产品名称: r.name, 型号: r.model, 原料: r.material,
-      模具: r.mold, 订单日期: r.orderDate, 需求数量: r.reqQty, 已完工数量: r.doneQty,
-      开工日期: r.startDate, 完工日期: r.finishDate, 状态: r.status, 销售: r.sales, 工艺: r.process, 备注: r.remark, 计划备注: r.planRemark,
+      工单号: r.orderNo, 产品名称: r.name, 物料规格: r.model, 原料: r.material, 需求数量: r.reqQty,
+      下达日期: r.orderDate, 实际开工日期: r.actualStartDate, 完工日期: r.finishDate, 状态: r.status, 客户: r.customer,
     })), `工单列表-${dayjs().format('YYYYMMDD')}`, '工单');
   };
 
@@ -200,7 +217,7 @@ export default function OrdersPage() {
         <Space wrap>
           <Input.Search
             allowClear
-            placeholder="搜索工单号 / 产品 / 客户 / 模具"
+            placeholder="搜索工单号 / 产品 / 客户 / 模具号"
             style={{ width: 240 }}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
@@ -253,19 +270,15 @@ export default function OrdersPage() {
           scroll={{ x: 1620 }}
           columns={[
             { title: '工单号', dataIndex: 'orderNo', width: 210, fixed: 'left', ellipsis: true },
-            { title: '客户', dataIndex: 'customer', width: 130, ellipsis: true },
-            { title: '产品名称', dataIndex: 'name', width: 170, ellipsis: true },
-            { title: '型号', dataIndex: 'model', width: 90, ellipsis: true },
+            { title: '产品名称', dataIndex: 'name', width: 220, render: (v) => <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{v}</span> },
+            { title: '物料规格', dataIndex: 'model', width: 110, ellipsis: true },
             { title: '原料', dataIndex: 'material', width: 120, ellipsis: true },
-            { title: '模具', dataIndex: 'mold', width: 112, ellipsis: true },
-            { title: '订单日期', dataIndex: 'orderDate', width: 96 },
             { title: '需求数量', dataIndex: 'reqQty', width: 84, align: 'right' },
-            { title: '已完工', dataIndex: 'doneQty', width: 76, align: 'right' },
-            { title: '开工日期', dataIndex: 'startDate', width: 96, render: (v) => fmtDate(v) },
-            { title: '完工日期', dataIndex: 'finishDate', width: 96, render: (v) => fmtDate(v) },
+            { title: '下达日期', dataIndex: 'orderDate', width: 112, sorter: (a, b) => compareDate(a.orderDate, b.orderDate), sortDirections: ['ascend', 'descend'], render: (v) => fmtDate(v) },
+            { title: '实际开工日期', dataIndex: 'actualStartDate', width: 124, sorter: (a, b) => compareDate(a.actualStartDate, b.actualStartDate), sortDirections: ['ascend', 'descend'], render: (v) => fmtDate(v) },
+            { title: '完工日期', dataIndex: 'finishDate', width: 112, sorter: (a, b) => compareDate(a.finishDate, b.finishDate), sortDirections: ['ascend', 'descend'], render: (v) => fmtDate(v) },
             { title: '状态', dataIndex: 'status', width: 82, render: (v) => <Tag color={STATUS_COLOR[v] || 'default'}>{v}</Tag> },
-            { title: '销售', dataIndex: 'sales', width: 64 },
-            { title: '工艺', dataIndex: 'process', width: 92 },
+            { title: '客户', dataIndex: 'customer', width: 130, ellipsis: true },
             {
               title: '操作', width: 178, fixed: 'right',
               render: (_: any, r: WorkOrder) => (
@@ -321,26 +334,23 @@ export default function OrdersPage() {
             <Form.Item name="name" label="产品名称" rules={[{ required: true, message: '请输入产品名称' }]}>
               <Input placeholder="产品名称" />
             </Form.Item>
-            <Form.Item name="model" label="型号">
-              <Input placeholder="产品型号" />
+            <Form.Item name="model" label="物料规格">
+              <Input placeholder="物料规格" />
             </Form.Item>
             <Form.Item name="material" label="原料">
               <Input placeholder="如 ABS / POM" />
             </Form.Item>
-            <Form.Item name="mold" label="模具">
+            <Form.Item name="mold" label="模具号">
               <Input placeholder="如 M-OA30-05" />
             </Form.Item>
             <Form.Item name="reqQty" label="需求数量" rules={[{ required: true, message: '请输入需求数量' }]}>
               <InputNumber style={{ width: '100%' }} min={1} />
             </Form.Item>
-            <Form.Item name="orderDate" label="订单日期">
+            <Form.Item name="orderDate" label="下达日期">
               <DatePicker style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item name="sales" label="销售">
               <Input placeholder="销售姓名" />
-            </Form.Item>
-            <Form.Item name="process" label="工艺">
-              <Input placeholder="如 注塑成型 / 注塑+包装" />
             </Form.Item>
           </div>
           <Form.Item name="remark" label="备注">
@@ -393,6 +403,12 @@ export default function OrdersPage() {
             </Form.Item>
             <Form.Item name="authPrefix" label="鉴权头前缀">
               <Input placeholder="不要填，留空即可" />
+            </Form.Item>
+            <Form.Item name="dateFrom" label="同步开始日期（金蝶下达日期）">
+              <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+            </Form.Item>
+            <Form.Item name="dateTo" label="同步结束日期（金蝶下达日期）">
+              <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
             </Form.Item>
           </div>
         </Form>

@@ -1,8 +1,9 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Spin, message } from 'antd';
 import {
   LeftOutlined, RightOutlined, CloseOutlined, DeleteOutlined, PlusOutlined,
-  MinusOutlined, InboxOutlined, ProjectOutlined, CheckOutlined, WarningOutlined,
+  MinusOutlined, InboxOutlined, ProjectOutlined, CheckOutlined, WarningOutlined, SearchOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -25,8 +26,8 @@ const newRowId = () => `pi_${Date.now().toString(36)}${Math.floor(Math.random() 
 export default function MobilePlanning() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [date, setDate] = useState('2026-12-22');
-  const [baseDate, setBaseDate] = useState('2026-12-22');
+  const [date, setDate] = useState(beijingToday());
+  const [baseDate, setBaseDate] = useState(beijingToday());
   const [planWos, setPlanWos] = useState<PlanWo[]>([]);
   const [planNo, setPlanNo] = useState('');
   const [revokedNo, setRevokedNo] = useState('');
@@ -39,6 +40,9 @@ export default function MobilePlanning() {
   const [statusState, setStatusState] = useState('待调机');
   const [statusRemark, setStatusRemark] = useState('');
   const [freshRowId, setFreshRowId] = useState('');
+  const [woKeyword, setWoKeyword] = useState('');
+  const [woStatusFilter, setWoStatusFilter] = useState<'all' | '待生产' | '生产中'>('all');
+  const [woVisibleCount, setWoVisibleCount] = useState(50);
 
   const load = async (d = date) => {
     setLoading(true);
@@ -79,7 +83,7 @@ export default function MobilePlanning() {
   useEffect(() => {
     const navDate = (location.state as { date?: string } | null)?.date;
     api.get('/bootstrap').then((b: any) => {
-      const today = b?.today || '2026-12-22';
+      const today = b?.today || beijingToday();
       const d = navDate || today;
       setBaseDate(today);
       setDate(d);
@@ -103,6 +107,21 @@ export default function MobilePlanning() {
   }, [sheetOpen]);
 
   const draftWoSet = useMemo(() => new Set(draft.map((d) => d.woNo).filter(Boolean)), [draft]);
+  const filteredWos = useMemo(() => {
+    const kw = woKeyword.trim().toLowerCase();
+    return planWos.filter((wo) => {
+      const okStatus = woStatusFilter === 'all'
+        || (woStatusFilter === '待生产' ? ['待开工', '待生产'].includes(wo.finished || '') : wo.finished === woStatusFilter);
+      if (!okStatus) return false;
+      if (!kw) return true;
+      return [wo.planWoNo, wo.name, wo.customer, wo.spec, wo.material]
+        .some((v) => String(v || '').toLowerCase().includes(kw));
+    });
+  }, [planWos, woKeyword, woStatusFilter]);
+  const visibleWos = useMemo(() => filteredWos.slice(0, woVisibleCount), [filteredWos, woVisibleCount]);
+  useEffect(() => { setWoVisibleCount(50); }, [woKeyword, woStatusFilter, date]);
+  const pendingWoCount = useMemo(() => planWos.filter((w) => ['待开工', '待生产'].includes(w.finished || '')).length, [planWos]);
+  const producingWoCount = useMemo(() => planWos.filter((w) => w.finished === '生产中').length, [planWos]);
   const woRows = useMemo(() => draft.filter((it) => !!it.woNo), [draft]);
   const machineRows = useMemo(() => draft.filter((it) => !it.woNo), [draft]);
   const totalQty = useMemo(() => woRows.reduce((s, it) => s + num(it.qty), 0), [woRows]);
@@ -348,9 +367,39 @@ export default function MobilePlanning() {
           <div className="m-wo-head">
             <div className="m-wo-title">
               <h3>待排工单</h3>
-              <span className="m-wo-count">{planWos.length}</span>
+              <span className="m-wo-count">{woKeyword.trim() ? `${filteredWos.length}/${planWos.length}` : planWos.length}</span>
             </div>
             <p>点击工单号看详情 · 点击品名、整行或 + 加入编制计划</p>
+            <div className="m-wo-search">
+              <SearchOutlined />
+              <input
+                value={woKeyword}
+                onChange={(e) => setWoKeyword(e.target.value)}
+                placeholder="搜索工单号 / 品名 / 客户 / 规格"
+                aria-label="搜索待排工单"
+              />
+              {woKeyword && (
+                <button type="button" aria-label="清空搜索" onClick={() => setWoKeyword('')}>
+                  <CloseOutlined />
+                </button>
+              )}
+            </div>
+            <div className="m-wo-status">
+              {([
+                ['all', `全部 ${planWos.length}`],
+                ['待生产', `待生产 ${pendingWoCount}`],
+                ['生产中', `生产中 ${producingWoCount}`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={woStatusFilter === key ? 'active' : ''}
+                  onClick={() => setWoStatusFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="m-wo-table-head">
             <span>工单号</span>
@@ -366,9 +415,15 @@ export default function MobilePlanning() {
               <p>暂无待排工单</p>
               <p className="m-empty-sub">可点右上角「同步工单」从金蝶同步</p>
             </div>
+          ) : filteredWos.length === 0 ? (
+            <div className="m-empty m-empty-ref small">
+              <div className="m-empty-icon"><SearchOutlined /></div>
+              <p>没有匹配的工单</p>
+              <p className="m-empty-sub">换个工单号、品名或客户关键词试试</p>
+            </div>
           ) : (
             <div className="m-wo-rows">
-              {planWos.map((wo) => {
+              {visibleWos.map((wo) => {
                 const added = draftWoSet.has(wo.planWoNo);
                 return (
                   <div
@@ -413,6 +468,15 @@ export default function MobilePlanning() {
                   </div>
                 );
               })}
+              {visibleWos.length < filteredWos.length && (
+                <button
+                  type="button"
+                  className="m-wo-more"
+                  onClick={() => setWoVisibleCount((v) => v + 50)}
+                >
+                  加载更多（还有 {filteredWos.length - visibleWos.length} 条）
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Form, Input, Button, message, Divider, Space, Tag } from 'antd';
+import { Alert, Form, Input, Button, message, Divider, Space, Tag } from 'antd';
 import { UserOutlined, LockOutlined, LoginOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
@@ -14,11 +14,18 @@ export default function LoginPage() {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [feishuLoading, setFeishuLoading] = useState(false);
+  const [ticketError] = useState(() => {
+    const fromSession = sessionStorage.getItem('ticketLoginError');
+    sessionStorage.removeItem('ticketLoginError');
+    const fromQuery = new URLSearchParams(window.location.search).get('ticketError');
+    const fromQueryMsg = new URLSearchParams(window.location.search).get('ticketMessage');
+    return fromSession || (fromQuery ? (fromQueryMsg || '登录票据无效、已使用或已过期，请从集成中心重新进入') : '');
+  });
 
   React.useEffect(() => {
     if (token) {
       const target = user?.role === 'EMPLOYEE' ? '/employee'
-        : user?.role === 'STAT' ? '/reports'
+        : user?.role === 'STAT' ? (isMobile ? '/worklogs' : '/reports')
           : (isMobile ? '/plans' : '/dashboard');
       navigate(target, { replace: true });
     }
@@ -28,7 +35,7 @@ export default function LoginPage() {
     login(result);
     message.success(`欢迎回来，${result.user.displayName}`);
     const target = result.user.role === 'EMPLOYEE' ? '/employee'
-      : result.user.role === 'STAT' ? '/reports'
+      : result.user.role === 'STAT' ? (isMobile ? '/worklogs' : '/reports')
         : (isMobile ? '/plans' : '/dashboard');
     navigate(target, { replace: true });
   };
@@ -50,9 +57,7 @@ export default function LoginPage() {
       if (info?.configured && info?.url) {
         window.location.href = info.url;
       } else {
-        const result = await api.post<LoginResult>('/auth/feishu/callback', {});
-        message.info('飞书应用未配置，已按本地兜底账号登录');
-        afterLogin(result);
+        message.info('请从集成中心首页的应用入口进入系统，由集成中心签发票据完成飞书登录');
       }
     } finally {
       setFeishuLoading(false);
@@ -85,6 +90,9 @@ export default function LoginPage() {
         <div className="login-card">
           <h2>登录系统</h2>
           <div className="hint">使用飞书账号或本地账号登录注塑车间生产管理系统</div>
+          {ticketError && (
+            <Alert type="error" showIcon message={ticketError} style={{ marginBottom: 12 }} />
+          )}
 
           <Button
             block
@@ -94,7 +102,7 @@ export default function LoginPage() {
             onClick={feishuLogin}
             style={{ marginBottom: 6, borderColor: '#cbd0ff', color: '#5b5ce6', background: '#f8f8ff' }}
           >
-            飞书登录（主方式）
+            飞书登录（通过集成中心）
           </Button>
           <Divider plain style={{ fontSize: 12, color: '#8b9aa5', margin: '16px 0' }}>本地账号密码登录（兜底）</Divider>
 

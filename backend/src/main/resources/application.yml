@@ -66,8 +66,14 @@ app:
   sync:
     enabled: ${SYNC_ENABLED:true}
     archive-cron: "0 0 2 * * *"
-    order-cron: "0 10 2 * * *"
+    order-cron: "0 */10 * * * *"
+    report-cron: "0 */5 * * * *"
     attendance-cron: "0 30 2 * * *"
+    hub-profile-cron: "${HUB_PROFILE_CRON:0 0 2 * * *}"
+  hub:
+    base-url: ${HUB_BASE:http://8.136.125.31:3100}
+    client-id: ${HUB_CLIENT_ID:injection-statistics-mes}
+    client-secret: ${HUB_CLIENT_SECRET:}
 
 logging:
   level:

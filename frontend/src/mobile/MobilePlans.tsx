@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Spin, message, Popconfirm } from 'antd';
 import {
@@ -52,12 +53,19 @@ const STATUS_CLASS: Record<string, string> = {
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
+function prettyRemark(text?: string) {
+  if (!text) return '';
+  return text.replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?/g, (_m, d: string, t: string) => (
+    t === '00:00' ? d : `${d} ${t}`
+  ));
+}
+
 export default function MobilePlans() {
   const { hasRole } = useAuth();
   const navigate = useNavigate();
   const canEdit = hasRole('SUPERVISOR', 'ADMIN');
-  const [date, setDate] = useState('2026-12-22');
-  const [today, setToday] = useState('2026-12-22');
+  const [date, setDate] = useState(beijingToday());
+  const [today, setToday] = useState(beijingToday());
   const [plan, setPlan] = useState<ProductionPlan | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(true);
@@ -131,7 +139,7 @@ export default function MobilePlans() {
   useEffect(() => {
     const init = () => {
       api.get('/bootstrap').then((b: any) => {
-        const d = b?.today || '2026-12-22';
+        const d = b?.today || beijingToday();
         setToday(d);
         setDate(d);
         load(d);
@@ -262,9 +270,9 @@ export default function MobilePlans() {
           <div className="m-empty m-empty-ref">
             <div className="m-empty-icon"><InboxOutlined /></div>
             <p>{isToday ? '今天' : dateLabel}（{date}）还没有已发布的生产计划</p>
-            {canEdit && isToday ? (
-              <button type="button" className="m-btn primary" onClick={() => navigate('/planning')}>
-                <PlusOutlined /> 编制新计划
+            {canEdit ? (
+              <button type="button" className="m-btn primary" onClick={() => navigate('/planning', { state: { date } })}>
+                <PlusOutlined /> 编制计划
               </button>
             ) : (
               <p className="m-empty-sub">可点击上方日期栏切换其他日期查看</p>
@@ -326,7 +334,7 @@ export default function MobilePlans() {
                           )}
                         </div>
                         {!isMachine && <div className="m-item-name">{it.name || '—'}</div>}
-                        {it.remark && <div className="m-item-rm">备注：{it.remark}</div>}
+                        {it.remark && <div className="m-item-rm">备注：{prettyRemark(it.remark)}</div>}
                         {!isMachine && (
                           <div className="m-item-ops">
                             {canEdit ? (
@@ -380,7 +388,7 @@ export default function MobilePlans() {
                     </Popconfirm>
                   )}
                   {canEdit && (
-                    <button type="button" className="m-btn-addrow" onClick={() => navigate('/planning')}>
+                    <button type="button" className="m-btn-addrow" onClick={() => navigate('/planning', { state: { date } })}>
                       <PlusOutlined /> 新增计划
                     </button>
                   )}
@@ -436,8 +444,8 @@ export default function MobilePlans() {
                 <div className="d-f"><label>变更差额</label><div className={`v ${num(detailItem.qty) - num(detailItem.reqQty) > 0 ? 'plus' : num(detailItem.qty) - num(detailItem.reqQty) < 0 ? 'minus' : ''}`}>{num(detailItem.qty) - num(detailItem.reqQty) === 0 ? '0' : `${num(detailItem.qty) - num(detailItem.reqQty) > 0 ? '+' : ''}${num(detailItem.qty) - num(detailItem.reqQty)}`}</div></div>
                 <div className="d-f"><label>开工日期</label><div className="v">{detailWo?.startDate || detailItem.startDate || '—'}</div></div>
                 <div className="d-f"><label>下达日期</label><div className="v">{detailWo?.releaseDate || detailItem.releaseDate || '—'}</div></div>
-                <div className="d-f span2"><label>工单备注</label><div className={`v ${detailWo?.remark ? '' : 'muted'}`}>{detailWo?.remark || '无'}</div></div>
-                <div className="d-f span2"><label>计划备注</label><div className={`v ${detailItem.remark ? '' : 'muted'}`}>{detailItem.remark || detailWo?.planRemark || '无'}</div></div>
+                <div className="d-f span2"><label>工单备注</label><div className={`v ${detailWo?.remark ? '' : 'muted'}`}>{prettyRemark(detailWo?.remark) || '无'}</div></div>
+                <div className="d-f span2"><label>计划备注</label><div className={`v ${detailItem.remark ? '' : 'muted'}`}>{prettyRemark(detailItem.remark || detailWo?.planRemark) || '无'}</div></div>
                 <div className="d-f"><label>计划单号</label><div className="v">{plan?.planNo || '—'}</div></div>
                 <div className="d-f"><label>发布时间</label><div className="v">{fmtDateTime(plan?.publishedAt)}</div></div>
               </div>

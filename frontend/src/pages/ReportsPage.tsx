@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, InputNumber, message, Drawer, Popconfirm, Empty, Spin, Tooltip } from 'antd';
 import { ReloadOutlined, SaveOutlined, SendOutlined, HistoryOutlined, DownloadOutlined, DiffOutlined } from '@ant-design/icons';
@@ -27,7 +28,8 @@ interface MergedRow extends ReportRow {
 export default function ReportsPage() {
   const { hasRole } = useAuth();
   const canEdit = hasRole('STAT', 'ADMIN');
-  const [date, setDate] = useState('2026-12-22');
+  const hideSummary = hasRole('STAT', 'SUPERVISOR');
+  const [date, setDate] = useState(beijingToday());
   const [report, setReport] = useState<CurrentReport | null>(null);
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [plans, setPlans] = useState<ProductionPlan[]>([]);
@@ -64,7 +66,7 @@ export default function ReportsPage() {
 
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
+      const d = b?.today || beijingToday();
       setDate(d);
       load(d);
     }).catch(() => load(date));
@@ -239,8 +241,8 @@ export default function ReportsPage() {
     { title: '机台', dataIndex: 'machine', width: 58, fixed: 'left' },
     { title: '状态', dataIndex: 'state', width: 74, render: (v: string) => <Tag color={v === '生产' ? 'green' : v === '流水线' ? 'blue' : 'default'}>{v || '—'}</Tag> },
     { title: '作业者', dataIndex: 'operator', width: 70 },
-    { title: '原料', dataIndex: 'material', width: 82 },
-    { title: '产品名称', dataIndex: 'product', width: 146, ellipsis: true },
+    { title: '原料', dataIndex: 'material', width: 160, render: (v: string) => <span style={{ display: 'block', whiteSpace: 'normal', wordBreak: 'break-all', lineHeight: 1.6 }}>{v || '—'}</span> },
+    { title: '产品名称', dataIndex: 'product', width: 200, render: (v: string) => <span style={{ display: 'block', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.6 }}>{v || '—'}</span> },
     { title: '下单日期', dataIndex: 'orderDate', width: 70 },
     { title: '计划数量', dataIndex: 'planQty', width: 84, align: 'right' },
     {
@@ -323,6 +325,7 @@ export default function ReportsPage() {
         </Space>
       </div>
 
+      {!hideSummary && (
       <div className="stat-grid stat-grid-5">
         <div className="stat-card">
           <div className="stat-label">计划数量合计（分组去重）</div>
@@ -350,6 +353,7 @@ export default function ReportsPage() {
           <div className="stat-hint">差额为正表示尚需生产</div>
         </div>
       </div>
+      )}
 
       <div className="panel">
         <Spin spinning={loading}>
@@ -364,7 +368,7 @@ export default function ReportsPage() {
             pagination={false}
             dataSource={mergedRows}
             locale={{ emptyText: <Empty description="暂无报表数据" /> }}
-            scroll={{ x: 3120, y: 'calc(100vh - 380px)' }}
+            scroll={{ x: 3280, y: 'calc(100vh - 380px)' }}
             columns={columns}
           />
         </Spin>

@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Drawer, message } from 'antd';
 import {
@@ -30,7 +31,7 @@ export default function MobileShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [today, setToday] = useState('2026-12-22');
+  const [today, setToday] = useState(beijingToday());
   const [syncing, setSyncing] = useState(false);
   const [draftCount, setDraftCount] = useState(0);
   const [showBoot, setShowBoot] = useState(() => {
@@ -73,6 +74,9 @@ export default function MobileShell() {
   };
 
   const isEmployee = user?.role === 'EMPLOYEE';
+  const isSupervisor = user?.role === 'SUPERVISOR';
+  const isStat = user?.role === 'STAT';
+  const homePath = isSupervisor ? '/plans' : isStat ? '/worklogs' : '/dashboard';
   const allItems: NavItem[] = isEmployee
     ? [{ key: '/employee', label: '注塑报工', icon: <FormOutlined /> }]
     : [
@@ -87,8 +91,12 @@ export default function MobileShell() {
     { key: '/admin', label: '系统管理', icon: <SettingOutlined />, roles: ['ADMIN'] },
   ];
   const allowedItems = useMemo(
-    () => allItems.filter((it) => !it.roles || hasRole(...it.roles)),
-    [hasRole],
+    () => allItems.filter((it) => {
+      // 车间主管 / 车间统计移动端不再展示原“工作台”页面（原页面入口由“更多”改为工作台菜单）
+      if ((isSupervisor || isStat) && it.key === '/dashboard') return false;
+      return !it.roles || hasRole(...it.roles);
+    }),
+    [hasRole, isSupervisor, isStat, user?.role],
   );
 
   const tabs = useMemo(() => {
@@ -96,6 +104,22 @@ export default function MobileShell() {
       return [
         { key: '/employee', label: '注塑报工', icon: <FormOutlined /> },
         { key: '__more', label: '我的', icon: <UserOutlined /> },
+      ];
+    }
+    if (isSupervisor) {
+      return [
+        { key: '/plans', label: '生产计划', icon: <ScheduleOutlined /> },
+        { key: '/planning', label: '编制计划', icon: <ProjectOutlined /> },
+        { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> },
+        { key: '__more', label: '工作台', icon: <AppstoreOutlined /> },
+      ];
+    }
+    if (isStat) {
+      return [
+        { key: '/worklogs', label: '报工记录', icon: <FormOutlined /> },
+        { key: '/reports', label: '生产报表', icon: <BarChartOutlined /> },
+        { key: '/orders', label: '工单管理', icon: <ProfileOutlined /> },
+        { key: '__more', label: '工作台', icon: <AppstoreOutlined /> },
       ];
     }
     const has = (k: string) => allowedItems.some((it) => it.key === k);
@@ -113,7 +137,7 @@ export default function MobileShell() {
     }
     result.push({ key: '__more', label: '更多', icon: <MenuOutlined /> });
     return result.slice(0, 5);
-  }, [allowedItems, hasRole, isEmployee]);
+  }, [allowedItems, hasRole, isEmployee, isSupervisor, isStat]);
 
   const title = PAGE_TITLES[location.pathname] || '生产计划';
   const activeKey = tabs.some((t) => t.key === location.pathname) ? location.pathname : '__more';
@@ -142,7 +166,7 @@ export default function MobileShell() {
         const res = await api.post<any>('/plan-work-orders/sync');
         message.success(`可用工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       } else {
-        const res = await api.post<any>('/kingdee/work-orders/sync');
+        const res = await api.post<any>('/kingdee/work-orders/sync', {}, { timeout: 300000 });
         message.success(res?.message || `工单同步完成，共 ${res?.totalCount ?? 0} 条`);
       }
       window.dispatchEvent(new CustomEvent('zhisu:refresh'));
@@ -191,7 +215,7 @@ export default function MobileShell() {
     <div className="m-app">
       <header className="m-header">
         <div className="m-header-in">
-          <div className="m-brand" onClick={async () => { if (await confirmNavigation()) navigate('/dashboard'); }}>
+          <div className="m-brand" onClick={async () => { if (await confirmNavigation()) navigate(homePath); }}>
             <span className="m-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z" />

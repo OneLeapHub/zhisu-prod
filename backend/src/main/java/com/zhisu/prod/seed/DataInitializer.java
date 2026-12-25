@@ -84,7 +84,14 @@ public class DataInitializer implements ApplicationRunner {
         addUser("zhangwei", "张伟", "SUPERVISOR", "生产部");
         addUser("liumeiling", "刘美玲", "STAT", "生产部");
         addUser("admin", "系统管理员", "ADMIN", "信息部");
+        ensureManagerUser();
         ensureEmployeeUser();
+    }
+
+    private void ensureManagerUser() {
+        if (userMapper.selectCount(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, "manager")) > 0) return;
+        addUser("manager", "管理员", "MANAGER", "生产部");
+        log.info("Manager demo account created: manager / 123456");
     }
 
     private void ensureEmployeeUser() {

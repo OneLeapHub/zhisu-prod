@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { DatePicker, Button, Table, Tag, Space, Input, Select, InputNumber, message, Empty, Spin, Popconfirm, Modal, Descriptions } from 'antd';
 import { PlusOutlined, SyncOutlined, SendOutlined, DeleteOutlined, ReloadOutlined, ProjectOutlined, CalendarOutlined } from '@ant-design/icons';
@@ -5,16 +6,25 @@ import dayjs from 'dayjs';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import type { PlanItem, PlanWo, ProductionPlan } from '../types';
-import { num, fmtDateTime } from '../utils/format';
+import { num, fmtDate, fmtDateTime } from '../utils/format';
 import { clearRevokedDraft, readRevokedDraft } from '../utils/revokedDraft';
 
 const MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
 const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
+const WO_STATUS_COLOR: Record<string, string> = { 待生产: 'default', 待开工: 'default', 生产中: 'blue', 已完工: 'green' };
+const displayWoStatus = (v?: string | null) => (v === '待开工' ? '待生产' : (v || '—'));
+
+const compareDate = (a?: string | null, b?: string | null) => {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  return dayjs(a).valueOf() - dayjs(b).valueOf();
+};
 
 export default function PlanningPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [date, setDate] = useState('2026-12-22');
+  const [date, setDate] = useState(beijingToday());
   const [planWos, setPlanWos] = useState<PlanWo[]>([]);
   const [planNo, setPlanNo] = useState('');
   const [revokedNo, setRevokedNo] = useState('');
@@ -23,9 +33,10 @@ export default function PlanningPage() {
   const [syncing, setSyncing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | '待生产' | '生产中'>('all');
   const [detailWo, setDetailWo] = useState<PlanWo | null>(null);
   const [flashDraft, setFlashDraft] = useState(false);
-  const [baseDate, setBaseDate] = useState('2026-12-22');
+  const [baseDate, setBaseDate] = useState(beijingToday());
   const [statusMachine, setStatusMachine] = useState('38#');
   const [statusState, setStatusState] = useState('待调机');
   const [statusRemark, setStatusRemark] = useState('');
@@ -64,7 +75,7 @@ export default function PlanningPage() {
   useEffect(() => {
     const navDate = (location.state as { date?: string } | null)?.date;
     api.get('/bootstrap').then((b: any) => {
-      const today = b?.today || '2026-12-22';
+      const today = b?.today || beijingToday();
       const d = navDate || today;
       setBaseDate(today);
       setDate(d);
@@ -76,9 +87,14 @@ export default function PlanningPage() {
   const draftWoSet = useMemo(() => new Set(draft.map((d) => d.woNo)), [draft]);
   const filteredWos = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    if (!kw) return planWos;
-    return planWos.filter((w) => `${w.planWoNo} ${w.name} ${w.customer} ${w.material} ${w.mold}`.toLowerCase().includes(kw));
-  }, [planWos, keyword]);
+    return planWos.filter((w) => {
+      const okStatus = statusFilter === 'all'
+        || (statusFilter === '待生产' ? ['待开工', '待生产'].includes(w.finished || '') : w.finished === statusFilter);
+      if (!okStatus) return false;
+      if (!kw) return true;
+      return `${w.planWoNo} ${w.name} ${w.customer} ${w.material} ${w.spec} ${w.mold}`.toLowerCase().includes(kw);
+    });
+  }, [planWos, keyword, statusFilter]);
 
   const flyToDraft = (sourceEl: HTMLElement | null, label: string) => {
     if (!sourceEl) return;
@@ -225,13 +241,25 @@ export default function PlanningPage() {
         <div className="panel">
           <div className="panel-title">
             <span>① 可用工单（金蝶同步）<Tag style={{ marginLeft: 6 }}>{filteredWos.length} 条</Tag></span>
-            <Input.Search
-              allowClear
-              placeholder="搜索工单号 / 产品 / 客户 / 物料"
-              style={{ width: 260 }}
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
+            <Space wrap size={8}>
+              <Select
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(v)}
+                style={{ width: 132 }}
+                options={[
+                  { value: 'all', label: '全部状态' },
+                  { value: '待生产', label: '待生产' },
+                  { value: '生产中', label: '生产中' },
+                ]}
+              />
+              <Input.Search
+                allowClear
+                placeholder="搜索工单号 / 产品 / 客户 / 物料"
+                style={{ width: 260 }}
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+              />
+            </Space>
           </div>
           <Table<PlanWo>
             rowKey="planWoNo"
@@ -255,12 +283,12 @@ export default function PlanningPage() {
                 ),
               },
               {
-                title: '产品名称', dataIndex: 'name', width: 160, ellipsis: true,
+                title: '产品名称', dataIndex: 'name', width: 210,
                 render: (v: string, r: PlanWo) => (
                   <Button
                     type="link"
                     size="small"
-                    style={{ padding: 0, maxWidth: 140, textAlign: 'left', whiteSpace: 'normal', height: 'auto' }}
+                    style={{ padding: 0, maxWidth: 190, textAlign: 'left', whiteSpace: 'normal', wordBreak: 'break-word', height: 'auto' }}
                     title="点击自动加入计划草稿"
                     disabled={draftWoSet.has(r.planWoNo)}
                     onClick={(e) => addToDraft(r, e.currentTarget)}
@@ -269,13 +297,14 @@ export default function PlanningPage() {
                   </Button>
                 ),
               },
-              { title: '物料', dataIndex: 'material', width: 96 },
-              { title: '规格', dataIndex: 'spec', width: 150, ellipsis: true },
-              { title: '数量', dataIndex: 'qty', width: 76, align: 'right' },
-              { title: '开工日期', dataIndex: 'startDate', width: 96 },
-              { title: '下达日期', dataIndex: 'releaseDate', width: 96 },
+              { title: '物料', dataIndex: 'material', width: 140, render: (v) => <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{v || '—'}</span> },
+              { title: '规格', dataIndex: 'spec', width: 190, render: (v) => <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{v || '—'}</span> },
+              { title: '需求数量', dataIndex: 'qty', width: 92, align: 'right' },
+              { title: '开工日期', dataIndex: 'startDate', width: 112, sorter: (a, b) => compareDate(a.startDate, b.startDate), sortDirections: ['ascend', 'descend'], render: (v) => fmtDate(v) },
+              { title: '下达日期', dataIndex: 'releaseDate', width: 112, sorter: (a, b) => compareDate(a.releaseDate, b.releaseDate), sortDirections: ['ascend', 'descend'], render: (v) => fmtDate(v) },
+              { title: '状态', dataIndex: 'finished', width: 86, render: (v) => <Tag color={WO_STATUS_COLOR[v] || 'default'}>{displayWoStatus(v)}</Tag> },
               { title: '客户', dataIndex: 'customer', width: 128, ellipsis: true },
-              { title: '模具', dataIndex: 'mold', width: 110 },
+              { title: '模具号', dataIndex: 'mold', width: 120, ellipsis: true },
               { title: '备注', dataIndex: 'remark', width: 150, ellipsis: true },
               {
                 title: '操作', width: 92, fixed: 'right',
@@ -382,7 +411,7 @@ export default function PlanningPage() {
             pagination={false}
             dataSource={draft}
             locale={{ emptyText: <Empty description="从上方可用工单加入草稿后在此分配机台" /> }}
-            scroll={{ x: 1414 }}
+            scroll={{ x: 1480 }}
             columns={[
               {
                 title: '机台', width: 100, fixed: 'left',
@@ -443,10 +472,10 @@ export default function PlanningPage() {
                 },
               },
               {
-                title: '产品名称', dataIndex: 'name', width: 165, ellipsis: true,
-                render: (v: string, r: PlanItem) => (r.woNo ? (v || '—') : <Tag color="orange">机台状态登记</Tag>),
+                title: '产品名称', dataIndex: 'name', width: 210,
+                render: (v: string, r: PlanItem) => (r.woNo ? <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{v || '—'}</span> : <Tag color="orange">机台状态登记</Tag>),
               },
-              { title: '物料', dataIndex: 'material', width: 88, render: (v) => v || '—' },
+              { title: '物料', dataIndex: 'material', width: 150, render: (v) => <span style={{ display: 'block', whiteSpace: 'normal', wordBreak: 'break-all', lineHeight: 1.6 }}>{v || '—'}</span> },
               {
                 title: '需求数量', dataIndex: 'reqQty', width: 86, align: 'right',
                 render: (v, r) => <span>{r.woNo ? v : '—'}</span>,
@@ -529,7 +558,7 @@ export default function PlanningPage() {
             <Descriptions.Item label="开工日期">{detailWo.startDate || '—'}</Descriptions.Item>
             <Descriptions.Item label="下达日期">{detailWo.releaseDate || '—'}</Descriptions.Item>
             <Descriptions.Item label="客户">{detailWo.customer || '—'}</Descriptions.Item>
-            <Descriptions.Item label="模具">{detailWo.mold || '—'}</Descriptions.Item>
+            <Descriptions.Item label="模具号">{detailWo.mold || '—'}</Descriptions.Item>
             <Descriptions.Item label="工艺">{detailWo.process || '—'}</Descriptions.Item>
             <Descriptions.Item label="穴数">{detailWo.cavities ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="销售">{detailWo.sales || '—'}</Descriptions.Item>

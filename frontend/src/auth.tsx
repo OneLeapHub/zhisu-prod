@@ -60,6 +60,8 @@ export function useAuth() {
 export const ROLE_LABEL: Record<string, string> = {
   SUPERVISOR: '车间主管',
   STAT: '车间统计',
+  MANAGER: '管理员',
   ADMIN: '系统管理员',
   EMPLOYEE: '车间员工',
+  VIEWER: '只读观察员',
 };

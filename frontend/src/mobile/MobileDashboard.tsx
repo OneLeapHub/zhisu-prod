@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Spin, message } from 'antd';
 import {
@@ -17,7 +18,7 @@ export default function MobileDashboard() {
   const canStat = hasRole('STAT', 'ADMIN');
   const canPlan = hasRole('SUPERVISOR', 'ADMIN');
   const [loading, setLoading] = useState(true);
-  const [today, setToday] = useState('2026-12-22');
+  const [today, setToday] = useState(beijingToday());
   const [plan, setPlan] = useState<ProductionPlan | null>(null);
   const [report, setReport] = useState<CurrentReport | null>(null);
   const [orders, setOrders] = useState<WorkOrder[]>([]);
@@ -28,7 +29,7 @@ export default function MobileDashboard() {
     setLoading(true);
     try {
       const boot = await api.get<any>('/bootstrap');
-      const t = boot?.today || '2026-12-22';
+      const t = boot?.today || beijingToday();
       setToday(t);
       const [p, r, o, pl, ch] = await Promise.all([
         api.get<ProductionPlan>('/production-plans', { params: { date: t } }),

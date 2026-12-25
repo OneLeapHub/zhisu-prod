@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
 import com.zhisu.prod.config.JwtService;
+import com.zhisu.prod.integration.HubIdentityService;
+import com.zhisu.prod.integration.IntegrationIdentity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
@@ -24,11 +26,10 @@ public class AuthController {
     private final SysUserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final HubIdentityService hubIdentityService;
 
-    @Value("${app.feishu.app-id:}")
-    private String feishuAppId;
-    @Value("${app.feishu.redirect-uri:}")
-    private String feishuRedirectUri;
+    @Value("${app.hub.base-url:http://8.136.125.31:3100}")
+    private String hubBaseUrl;
 
     @Data
     public static class LoginRequest {
@@ -57,26 +58,25 @@ public class AuthController {
     public ApiResponse<Map<String, Object>> me() {
         String username = String.valueOf(SecurityContextHolder.getContext().getAuthentication().getName());
         SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, username));
-        if (user == null) throw new BusinessException(401, "用户不存在");
-        return ApiResponse.ok(userView(user));
+        if (user != null) return ApiResponse.ok(userView(user));
+        IntegrationIdentity identity = hubIdentityService.findActive(username);
+        if (identity != null) return ApiResponse.ok(hubIdentityService.identityView(identity));
+        throw new BusinessException(401, "用户不存在或已停用");
     }
 
     @GetMapping("/feishu/authorize-url")
     public ApiResponse<Map<String, Object>> feishuAuthorizeUrl() {
-        String url = "https://open.feishu.cn/open-apis/authen/v1/authorize?app_id=" + feishuAppId
-                + "&redirect_uri=" + feishuRedirectUri + "&state=zhisu";
-        return ApiResponse.ok(Map.of("url", url, "configured", !feishuAppId.isBlank(),
-                "fallbackHint", "未配置飞书应用时请使用本地账号密码登录（演示账号 zhangwei / 123456）"));
+        String base = hubBaseUrl == null ? "" : hubBaseUrl.trim();
+        if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        String url = base.isBlank() ? "" : base + "/apps/injection-statistics-mes";
+        return ApiResponse.ok(Map.of("url", url, "configured", !url.isBlank(),
+                "fallbackHint", "请从集成中心首页应用入口进入，由集成中心签发票据完成飞书登录"));
     }
 
     @PostMapping("/feishu/callback")
     public ApiResponse<Map<String, Object>> feishuCallback(@RequestBody(required = false) FeishuCallbackRequest req) {
-        // 飞书 OAuth 回调入口：未配置应用凭证时，按兜底演示账号登录，便于本地联调
-        SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, "zhangwei"));
-        if (user == null) throw new BusinessException("系统未初始化演示账号");
-        Map<String, Object> result = buildLoginResult(user);
-        result.put("authMode", feishuAppId.isBlank() ? "LOCAL_FALLBACK" : "FEISHU");
-        return ApiResponse.ok(result);
+        // 身份与票据统一归集成中心，本系统不再提供飞书 OAuth 回调或本地兜底登录
+        throw new BusinessException(403, "请从集成中心应用入口使用一次性票据登录");
     }
 
     @PostMapping("/logout")

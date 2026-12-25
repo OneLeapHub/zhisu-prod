@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useState } from 'react';
 import { DatePicker, Select, Input, Spin, message, Popconfirm, Modal } from 'antd';
 import {
@@ -16,8 +17,8 @@ export default function MobileWorkLogs() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const startWoNo = (searchParams.get('woNo') || '').trim();
-  const [date, setDate] = useState('2026-12-22');
-  const [today, setToday] = useState('2026-12-22');
+  const [date, setDate] = useState(beijingToday());
+  const [today, setToday] = useState(beijingToday());
   const [rows, setRows] = useState<WorkLogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -88,7 +89,7 @@ export default function MobileWorkLogs() {
 
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
-      const d = b?.today || '2026-12-22';
+      const d = b?.today || beijingToday();
       setToday(d);
       setDate(d);
       load(d, true);

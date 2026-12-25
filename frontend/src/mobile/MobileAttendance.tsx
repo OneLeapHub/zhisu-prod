@@ -1,3 +1,4 @@
+import { beijingToday } from '../beijingDate';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Spin, Select, InputNumber, Input, Modal, message, Popconfirm } from 'antd';
 import {
@@ -39,7 +40,7 @@ const STATUS_META: Record<string, { label: string; bg: string; color: string }> 
 
 export default function MobileAttendance() {
   const [month, setMonth] = useState('2026-12');
-  const [today, setToday] = useState('2026-12-22');
+  const [today, setToday] = useState(beijingToday());
   const [att, setAtt] = useState<AttendanceResponse | null>(null);
   const [group, setGroup] = useState<'worker' | 'mgmt'>('worker');
   const [day, setDay] = useState(22);
@@ -56,6 +57,7 @@ export default function MobileAttendance() {
   const [dirtyCells, setDirtyCells] = useState<Record<string, { group: 'worker' | 'mgmt'; empId: string; date: string; cell: AttendanceCellData }>>({});
   const [savingAll, setSavingAll] = useState(false);
   const [leavePrompt, setLeavePrompt] = useState<{ text: string; confirmText: string } | null>(null);
+  const dayStripRef = useRef<HTMLDivElement | null>(null);
   const leaveResolveRef = useRef<((ok: boolean) => void) | null>(null);
   const leaveActionRef = useRef<(() => void | Promise<void>) | null>(null);
   const dirtyCount = Object.keys(dirtyCells).length;
@@ -123,7 +125,7 @@ export default function MobileAttendance() {
   useEffect(() => {
     api.get('/bootstrap').then((b: any) => {
       const m = b?.attendanceMonth || '2026-12';
-      const t = b?.today || '2026-12-22';
+      const t = b?.today || beijingToday();
       setToday(t);
       setMonth(m);
       setDay(t.startsWith(m) ? dayjs(t).date() : 1);
@@ -135,6 +137,11 @@ export default function MobileAttendance() {
     const n = dayjs(`${month}-01`).daysInMonth();
     return Array.from({ length: n }, (_, i) => i + 1);
   }, [month]);
+
+  useEffect(() => {
+    const active = dayStripRef.current?.querySelector<HTMLElement>('.m-day-chip.active');
+    if (active) active.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [day, month, loading]);
   const names = att?.names || {};
   const stdMap = att?.std || {};
   const groupData = att?.data?.[group] || {};
@@ -313,7 +320,7 @@ export default function MobileAttendance() {
         </button>
       </div>
 
-      <div className="m-day-strip">
+      <div className="m-day-strip" ref={dayStripRef}>
         {days.map((d) => {
           const isToday = today === `${month}-${String(d).padStart(2, '0')}`;
           return (

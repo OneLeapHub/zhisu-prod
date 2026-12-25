@@ -656,3 +656,36 @@
   align-self: center; border: 1px solid #dfe5f6; background: #fff; color: #5b678a; border-radius: 11px;
   padding: 8px 16px; font-size: 12.5px; font-weight: 700; cursor: pointer;
 }
+
+/* ===== 员工端完整报工表单与滚动适配 ===== */
+.m-emp-page { width: 100%; max-width: 840px; margin: 0 auto; padding: 14px 16px 28px; box-sizing: border-box; }
+.m-emp-head { flex-wrap: wrap; }
+.m-emp-head > div:first-child { min-width: 0; flex: 1 1 220px; }
+.m-emp-machine-row { display: flex; align-items: flex-end; gap: 8px; margin: 0 2px 10px; }
+.m-emp-machine-row label { flex: 1; min-width: 0; }
+.m-emp-machine-row label > span { display: block; font-size: 12px; font-weight: 700; color: #6a7694; margin-bottom: 5px; }
+.m-emp-add-machine {
+  min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid #d8def8; background: #fff;
+  color: #5667f5; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; flex-shrink: 0;
+}
+.m-emp-scroll { max-height: calc(100vh - 260px); overflow-y: auto; overflow-x: hidden; padding: 2px 4px 12px 2px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.m-emp-photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.m-emp-photo-field { min-width: 0; }
+.m-emp-photo-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: #6a7694; }
+.m-emp-photo-field .m-emp-photo-box { height: 150px; }
+.m-emp-block .m-form-full { grid-column: 1 / -1; }
+.m-emp-field-hint { display: block; font-style: normal; font-size: 10.5px; line-height: 1.5; color: #8b96ad; margin-top: 4px; white-space: normal; word-break: break-word; }
+.m-emp-calc-input.ant-input[readonly] { background: #f5f7ff; color: #4f5bb8; font-weight: 700; }
+.m-emp-label-photo-wrap { display: flex; align-items: flex-start; gap: 8px; }
+.m-emp-label-photo {
+  flex: 1; min-height: 76px; border-radius: 12px; border: 1.5px dashed #c9d2f0; background: #f7f8ff;
+  color: #6470b8; font-weight: 700; font-size: 12.5px; display: flex; align-items: center; justify-content: center;
+  gap: 6px; overflow: hidden; padding: 4px; cursor: pointer;
+}
+.m-emp-label-photo img { width: 100%; max-height: 160px; object-fit: contain; border-radius: 8px; }
+.m-emp-bottom-actions { display: flex; gap: 10px; padding: 4px 0 6px; }
+.m-emp-bottom-actions .m-emp-save, .m-emp-bottom-actions .m-emp-submit { flex: 1; min-height: 46px; font-size: 15px; border-radius: 14px; }
+@media (max-width: 820px) {
+  .m-emp-page { padding: 0 0 28px; max-width: 100%; }
+  .m-emp-scroll { max-height: calc(100dvh - 235px); padding-right: 2px; }
+}
