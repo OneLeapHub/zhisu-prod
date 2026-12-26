@@ -57,6 +57,7 @@ function DashboardRoute() {
   const isMobile = useIsMobile();
   if (isMobile && hasRole('SUPERVISOR')) return <Navigate to="/plans" replace />;
   if (isMobile && hasRole('STAT')) return <Navigate to="/worklogs" replace />;
+  if (hasRole('SALES')) return <Navigate to="/reports" replace />;
   if (hasRole('MANAGER', 'VIEWER')) return <Navigate to="/injection-reports" replace />;
   if (hasRole('EMPLOYEE')) return <MobileEmployee />;
   return isMobile ? <MobileDashboard /> : <DashboardPage />;
@@ -67,6 +68,7 @@ function HomeRedirect() {
   const isMobile = useIsMobile();
   if (isMobile && hasRole('SUPERVISOR')) return <Navigate to="/plans" replace />;
   if (isMobile && hasRole('STAT')) return <Navigate to="/worklogs" replace />;
+  if (hasRole('SALES')) return <Navigate to="/reports" replace />;
   if (hasRole('MANAGER', 'VIEWER')) return <Navigate to="/injection-reports" replace />;
   if (hasRole('EMPLOYEE')) return <Navigate to="/employee" replace />;
   return <Navigate to="/dashboard" replace />;

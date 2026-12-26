@@ -3,6 +3,7 @@ package com.zhisu.prod.report;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
 import lombok.RequiredArgsConstructor;
@@ -119,6 +120,9 @@ public class ReportController {
 
     private ProductionReport saveDraftInternal(LocalDate date, JsonNode rows) {
         try {
+            if (rows != null && rows.isArray()) {
+                reportBuilderService.rebalanceRows(date, (ArrayNode) rows);
+            }
             String json = objectMapper.writeValueAsString(rows);
             ProductionReport latest = latest(date);
             if (latest != null && "草稿".equals(latest.getStatus())) {

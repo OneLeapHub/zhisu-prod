@@ -23,7 +23,7 @@ import java.util.Set;
 
 /**
  * 工单数据串联：
- * 1. 金蝶工单 -> 排产编制“可用工单”（排除已完工，并按工单号去重）；
+ * 1. 金蝶工单 -> 排产编制“可用工单”（只取注塑车间的明细行，同一工单号可对应多条注塑件工单；排除已完工）；
  * 2. 工单状态变化（开工/完工）时，实时同步可用工单表，避免 PC 和移动端看到旧状态。
  */
 @Service
@@ -33,6 +33,8 @@ public class PlanWorkOrderSyncService {
     private final WorkOrderMapper workOrderMapper;
     private final SyncLogMapper syncLogMapper;
     private final SettingService settingService;
+    private final ProductionPlanMapper planMapper;
+    private final PlanItemMapper planItemMapper;
 
     @Transactional
     public Map<String, Object> syncFromWorkOrders() {
@@ -53,12 +55,19 @@ public class PlanWorkOrderSyncService {
         }
         int inserted = 0;
         int updated = 0;
-        Set<String> activeNos = new HashSet<>();
+        Set<String> activeKeys = new HashSet<>();
+        Set<Long> keepIds = new HashSet<>();
         for (WorkOrder wo : orders) {
             String planWoNo = wo.getOrderNo();
             if (planWoNo == null || planWoNo.isBlank()) continue;
-            activeNos.add(planWoNo);
-            PlanWorkOrder p = mapper.findAnyByNo(planWoNo);
+            // 同一工单号在注塑车间有多条注塑件明细行，按 external_id（金蝶 FID:FRowId）区分每一行
+            String key = wo.getExternalId();
+            if (key == null || key.isBlank()) {
+                key = planWoNo + ":" + (wo.getMaterial() == null ? "" : wo.getMaterial()) + ":" + wo.getName();
+            }
+            activeKeys.add(key);
+            PlanWorkOrder p = mapper.findAnyByExternalId(key);
+            if (p == null) p = mapper.findLegacy(planWoNo, wo.getMaterial(), wo.getName());
             if (p != null && Integer.valueOf(1).equals(p.getDeleted())) {
                 mapper.hardDeleteById(p.getId());
                 p = null;
@@ -66,20 +75,24 @@ public class PlanWorkOrderSyncService {
             boolean creating = p == null;
             if (creating) p = new PlanWorkOrder();
             p.setPlanWoNo(planWoNo);
+            p.setExternalId(key);
             p.setName(cut(wo.getName(), 128));
             p.setMaterial(cut(wo.getMaterial(), 64));
-            p.setFinished(cut(wo.getStatus(), 128));
+            p.setFinished("待生产");
             p.setSpec(cut(wo.getModel(), 128));
             p.setQty(wo.getReqQty() == null ? BigDecimal.ZERO : wo.getReqQty());
             p.setStartDate(wo.getStartDate());
             p.setReleaseDate(wo.getOrderDate());
             p.setSales(cut(wo.getSales(), 64));
             p.setCustomer(cut(wo.getCustomer(), 128));
-            p.setMold(cut(wo.getMold(), 64));
+            p.setMold(cut(wo.getMold(), 500));
+            p.setWorkshop(cut(wo.getWorkshop(), 64));
             p.setProcess(cut(wo.getProcess(), 64));
             p.setRemark(cut(wo.getRemark(), 500));
+            if (wo.getCavities() != null) p.setCavities(wo.getCavities());
+            // 系统自己的备注（工单管理里手工填的「备注」），不是金蝶同步过来的工单备注
+            p.setPlanRemark(wo.getPlanRemark() == null ? "" : cut(wo.getPlanRemark(), 500));
             if (creating) {
-                if (p.getCavities() == null) p.setCavities(1);
                 p.setDeleted(0);
                 mapper.insert(p);
                 inserted++;
@@ -87,15 +100,18 @@ public class PlanWorkOrderSyncService {
                 mapper.updateById(p);
                 updated++;
             }
+            if (p.getId() != null) keepIds.add(p.getId());
         }
         int removed = 0;
-        List<PlanWorkOrder> stale = mapper.selectList(Wrappers.<PlanWorkOrder>lambdaQuery()
-                .notIn(PlanWorkOrder::getPlanWoNo, activeNos));
-        for (PlanWorkOrder p : stale) {
-            mapper.hardDeleteById(p.getId());
-            removed++;
+        for (PlanWorkOrder p : mapper.selectAllAny()) {
+            if (p.getId() == null || !keepIds.contains(p.getId())) {
+                mapper.hardDeleteById(p.getId());
+                removed++;
+            }
         }
-        int total = activeNos.size();
+        // 工单状态以是否已排入已发布生产计划为准：已排入 -> 生产中；其余 -> 待生产
+        refreshPublishedStatus();
+        int total = activeKeys.size();
         SyncLog log = new SyncLog();
         log.setSource("KINGDEE_PLAN_WORK_ORDER");
         log.setDirection("pull");
@@ -120,19 +136,92 @@ public class PlanWorkOrderSyncService {
     }
 
     /**
-     * 单个工单状态变化后立即同步可用工单表：已完工移出可用列表，待开工/生产中更新状态。
+     * 车间主管编制计划工单状态规则：
+     * 已排入任意“已发布”生产计划的工单 -> 生产中；其余可用工单 -> 待生产。
+     */
+    public void refreshPublishedStatus() {
+        List<ProductionPlan> plans = planMapper.selectList(Wrappers.<ProductionPlan>lambdaQuery()
+                .eq(ProductionPlan::getStatus, "已发布"));
+        Set<Long> pwoIds = new HashSet<>();
+        Set<String> noNameKeys = new HashSet<>();
+        Set<String> noMatNameKeys = new HashSet<>();
+        if (!plans.isEmpty()) {
+            List<Long> planIds = plans.stream().map(ProductionPlan::getId).filter(java.util.Objects::nonNull).toList();
+            if (!planIds.isEmpty()) {
+                List<PlanItem> items = planItemMapper.selectList(Wrappers.<PlanItem>lambdaQuery().in(PlanItem::getPlanId, planIds));
+                for (PlanItem it : items) {
+                    if (it.getWoId() != null && it.getWoId().startsWith("pwo_")) {
+                        try { pwoIds.add(Long.parseLong(it.getWoId().substring(4))); } catch (Exception ignored) { }
+                    }
+                    if (it.getWoNo() != null && !it.getWoNo().isBlank()) {
+                        String no = it.getWoNo().trim();
+                        String name = it.getName() == null ? "" : it.getName().trim();
+                        String mat = it.getMaterial() == null ? "" : it.getMaterial().trim();
+                        if (!name.isEmpty()) noNameKeys.add(no + "|" + name);
+                        noMatNameKeys.add(no + "|" + mat + "|" + name);
+                    }
+                }
+            }
+        }
+        for (PlanWorkOrder p : mapper.selectAllAny()) {
+            if (p.getId() == null || Integer.valueOf(1).equals(p.getDeleted())) continue;
+            String no = p.getPlanWoNo() == null ? "" : p.getPlanWoNo().trim();
+            String name = p.getName() == null ? "" : p.getName().trim();
+            String mat = p.getMaterial() == null ? "" : p.getMaterial().trim();
+            boolean inPlan = pwoIds.contains(p.getId())
+                    || noNameKeys.contains(no + "|" + name)
+                    || noMatNameKeys.contains(no + "|" + mat + "|" + name);
+            String target = inPlan ? "生产中" : "待生产";
+            if (!target.equals(p.getFinished())) {
+                p.setFinished(target);
+                mapper.updateById(p);
+            }
+        }
+    }
+
+    private boolean isInPublishedPlan(PlanWorkOrder p) {
+        if (p == null) return false;
+        List<ProductionPlan> plans = planMapper.selectList(Wrappers.<ProductionPlan>lambdaQuery()
+                .eq(ProductionPlan::getStatus, "已发布"));
+        if (plans.isEmpty()) return false;
+        List<Long> planIds = plans.stream().map(ProductionPlan::getId).filter(java.util.Objects::nonNull).toList();
+        if (planIds.isEmpty()) return false;
+        List<PlanItem> items = planItemMapper.selectList(Wrappers.<PlanItem>lambdaQuery().in(PlanItem::getPlanId, planIds));
+        String no = p.getPlanWoNo() == null ? "" : p.getPlanWoNo().trim();
+        String name = p.getName() == null ? "" : p.getName().trim();
+        String mat = p.getMaterial() == null ? "" : p.getMaterial().trim();
+        for (PlanItem it : items) {
+            if (it.getWoId() != null && it.getWoId().equals("pwo_" + p.getId())) return true;
+            if (it.getWoNo() != null && it.getWoNo().trim().equals(no)) {
+                String n = it.getName() == null ? "" : it.getName().trim();
+                String m = it.getMaterial() == null ? "" : it.getMaterial().trim();
+                if (n.equals(name) || m.equals(mat)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 单个工单状态变化后立即同步可用工单表：已完工移出可用列表，其余仅同步数量/日期等基础信息，
+     * 状态由是否进入已发布计划决定（保持“已排入=生产中，其余=待生产”）。
      */
     public void syncOne(WorkOrder wo) {
         if (wo == null || wo.getOrderNo() == null || wo.getOrderNo().isBlank()) return;
-        PlanWorkOrder existing = mapper.findAnyByNo(wo.getOrderNo());
+        PlanWorkOrder existing = wo.getExternalId() == null || wo.getExternalId().isBlank()
+                ? null : mapper.findAnyByExternalId(wo.getExternalId());
+        if (existing == null) existing = mapper.findLegacy(wo.getOrderNo(), wo.getMaterial(), wo.getName());
         if (existing == null) return;
         if ("已完工".equals(wo.getStatus())) {
             mapper.hardDeleteById(existing.getId());
             return;
         }
-        existing.setFinished(cut(wo.getStatus(), 128));
+        if (wo.getExternalId() != null && !wo.getExternalId().isBlank()) existing.setExternalId(wo.getExternalId());
+        existing.setFinished(isInPublishedPlan(existing) ? "生产中" : "待生产");
         existing.setQty(wo.getReqQty() == null ? BigDecimal.ZERO : wo.getReqQty());
         existing.setStartDate(wo.getStartDate());
+        if (wo.getCavities() != null) existing.setCavities(wo.getCavities());
+        existing.setWorkshop(cut(wo.getWorkshop(), 64));
+        existing.setPlanRemark(wo.getPlanRemark() == null ? "" : cut(wo.getPlanRemark(), 500));
         mapper.updateById(existing);
     }
 

@@ -14,6 +14,7 @@ export default function LoginPage() {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [feishuLoading, setFeishuLoading] = useState(false);
+  const [feishuStatus, setFeishuStatus] = useState<{ configured: boolean; url?: string; fallbackHint?: string } | null>(null);
   const [ticketError] = useState(() => {
     const fromSession = sessionStorage.getItem('ticketLoginError');
     sessionStorage.removeItem('ticketLoginError');
@@ -26,22 +27,20 @@ export default function LoginPage() {
     try { return sessionStorage.getItem('feishuAutoTried') === '1'; } catch { return false; }
   });
 
-  React.useEffect(() => {
-    if (token) {
-      const target = user?.role === 'EMPLOYEE' ? '/employee'
-        : user?.role === 'STAT' ? (isMobile ? '/worklogs' : '/reports')
+  const homeOf = (role?: string) => role === 'EMPLOYEE' ? '/employee'
+    : role === 'STAT' ? (isMobile ? '/worklogs' : '/reports')
+      : role === 'SALES' ? '/reports'
+        : role === 'SUPERVISOR' ? (isMobile ? '/plans' : '/dashboard')
           : (isMobile ? '/plans' : '/dashboard');
-      navigate(target, { replace: true });
-    }
+
+  React.useEffect(() => {
+    if (token) navigate(homeOf(user?.role), { replace: true });
   }, [token, navigate, isMobile, user]);
 
   const afterLogin = (result: LoginResult) => {
     login(result);
     message.success(`欢迎回来，${result.user.displayName}`);
-    const target = result.user.role === 'EMPLOYEE' ? '/employee'
-      : result.user.role === 'STAT' ? (isMobile ? '/worklogs' : '/reports')
-        : (isMobile ? '/plans' : '/dashboard');
-    navigate(target, { replace: true });
+    navigate(homeOf(result.user.role), { replace: true });
   };
 
   const onFinish = async (values: { username: string; password: string }) => {
@@ -57,25 +56,32 @@ export default function LoginPage() {
   const feishuLogin = async () => {
     setFeishuLoading(true);
     try {
-      const info = await api.get<any>('/auth/feishu/authorize-url');
+      const info = feishuStatus || await api.get<any>('/auth/feishu/authorize-url');
+      setFeishuStatus(info);
       if (info?.configured && info?.url) {
         try { sessionStorage.setItem('feishuAutoTried', '1'); } catch { /* ignore */ }
         message.loading('正在前往飞书授权登录…', 2);
         window.location.href = info.url;
       } else {
-        message.info(info?.fallbackHint || '请前往集成中心，使用飞书账号授权登录后点击本应用卡片进入');
+        message.info(info?.fallbackHint || '飞书登录凭据尚未配置，当前请使用账号密码登录');
       }
     } finally {
       setFeishuLoading(false);
     }
   };
 
-  // 打开系统未登录 → 自动跳转飞书授权登录（经集成中心发起；一次会话只自动跳一次，避免死循环）
+  // 飞书登录为主入口：凭据到位（后端 configured=true）时自动跳转飞书授权；
+  // 凭据未到位时停在本页，直接使用账号密码兜底登录。
   React.useEffect(() => {
     if (token || ticketError || localMode || autoTried) return;
-    setAutoTried(true);
-    try { sessionStorage.setItem('feishuAutoTried', '1'); } catch { /* ignore */ }
-    feishuLogin();
+    api.get<any>('/auth/feishu/authorize-url').then((info) => {
+      setFeishuStatus(info);
+      if (info?.configured && info?.url) {
+        try { sessionStorage.setItem('feishuAutoTried', '1'); } catch { /* ignore */ }
+        setAutoTried(true);
+        window.location.href = info.url;
+      }
+    }).catch(() => setFeishuStatus({ configured: false }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -104,32 +110,46 @@ export default function LoginPage() {
       <div className="login-form-side">
         <div className="login-card">
           <h2>登录系统</h2>
-          <div className="hint">使用飞书账号或本地账号登录注塑车间生产管理系统</div>
+          <div className="hint">
+            {feishuStatus?.configured
+              ? '推荐使用飞书账号登录注塑车间生产管理系统'
+              : '飞书登录为主入口（凭据到位后启用），当前请使用账号密码兜底登录'}
+          </div>
           {ticketError && (
             <Alert type="error" showIcon message={ticketError} style={{ marginBottom: 12 }} />
           )}
 
           <Button
+            type="primary"
             block
             size="large"
             icon={<ThunderboltOutlined />}
             loading={feishuLoading}
             onClick={feishuLogin}
-            style={{ marginBottom: 6, borderColor: '#cbd0ff', color: '#5b5ce6', background: '#f8f8ff' }}
+            style={{ marginBottom: 6, height: 46, fontWeight: 600, background: 'linear-gradient(135deg,#3370ff,#5b5ce6)', borderColor: 'transparent' }}
           >
-            飞书登录（通过集成中心）
+            飞书登录{feishuStatus?.configured ? '' : '（待接入）'}
           </Button>
-          <div style={{ textAlign: 'center', marginBottom: 4 }}>
-            <Button
-              type="link"
-              size="small"
-              onClick={() => { window.location.href = '/login?local=1'; }}
-              style={{ color: '#8b9aa5', fontSize: 12 }}
-            >
-              使用本地账号密码登录
-            </Button>
-          </div>
-          <Divider plain style={{ fontSize: 12, color: '#8b9aa5', margin: '12px 0' }}>本地账号密码登录（兜底）</Divider>
+          {feishuStatus && !feishuStatus.configured && (
+            <div style={{ fontSize: 12, color: '#8b9aa5', marginBottom: 4, textAlign: 'center' }}>
+              {feishuStatus.fallbackHint || '飞书登录凭据到位后自动启用，当前请使用下方账号密码登录'}
+            </div>
+          )}
+          {feishuStatus?.configured && (
+            <div style={{ textAlign: 'center', marginBottom: 4 }}>
+              <Button
+                type="link"
+                size="small"
+                onClick={() => { window.location.href = '/login?local=1'; }}
+                style={{ color: '#8b9aa5', fontSize: 12 }}
+              >
+                使用本地账号密码登录
+              </Button>
+            </div>
+          )}
+          <Divider plain style={{ fontSize: 12, color: '#8b9aa5', margin: '12px 0' }}>
+            {feishuStatus?.configured ? '账号密码登录（兜底）' : '账号密码登录（当前使用）'}
+          </Divider>
 
           <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ username: 'zhangwei', password: '123456' }}>
             <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>

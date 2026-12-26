@@ -1,4 +1,4 @@
-export type Role = 'SUPERVISOR' | 'STAT' | 'ADMIN' | 'MANAGER' | 'VIEWER' | 'EMPLOYEE';
+export type Role = 'SUPERVISOR' | 'STAT' | 'ADMIN' | 'MANAGER' | 'VIEWER' | 'EMPLOYEE' | 'SALES';
 
 export interface User {
   id: number;
@@ -68,6 +68,7 @@ export interface PlanWo {
   sales?: string;
   customer?: string;
   mold?: string;
+  workshop?: string;
   process?: string;
   remark?: string;
   cavities?: number;
@@ -91,6 +92,8 @@ export interface WorkOrder {
   status: string;
   sales?: string;
   process?: string;
+  workshop?: string;
+  cavities?: number;
   remark?: string;
   planRemark?: string;
 }
@@ -104,6 +107,8 @@ export interface ReportRow {
   product: string;
   orderDate: string;
   orderQty: number;
+  orderDates?: string[];
+  orders?: { key?: string; date: string; qty: number; remain?: number; woNo?: string; name?: string; material?: string }[];
   today: number;
   shift: string;
   daily: Record<string, number | null>;

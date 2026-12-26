@@ -159,6 +159,7 @@ export default function ReportsPage() {
     try {
       const res = await api.put<CurrentReport>('/reports/draft', { date, rows });
       setReport(res);
+      if (res?.rows) setRows(res.rows.map((x) => ({ ...x, daily: x.daily || {} })));
       setDirty(false);
       message.success('报表草稿已保存');
     } finally {
@@ -243,7 +244,24 @@ export default function ReportsPage() {
     { title: '作业者', dataIndex: 'operator', width: 70 },
     { title: '原料', dataIndex: 'material', width: 160, render: (v: string) => <span style={{ display: 'block', whiteSpace: 'normal', wordBreak: 'break-all', lineHeight: 1.6 }}>{v || '—'}</span> },
     { title: '产品名称', dataIndex: 'product', width: 200, render: (v: string) => <span style={{ display: 'block', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.6 }}>{v || '—'}</span> },
-    { title: '下单日期', dataIndex: 'orderDate', width: 70 },
+    {
+      title: <Tooltip title="同一机台+产品累积多张下单；生产数量按日期先后依次抵扣，差额=0 自动完工并从下单日期中删除"><span>下单日期</span></Tooltip>,
+      dataIndex: 'orderDate', width: 118,
+      render: (v: string, r: ReportRow) => {
+        const orders = r.orders || [];
+        if (!orders.length) return v || '—';
+        return (
+          <div style={{ lineHeight: 1.5 }}>
+            {orders.map((o, i) => (
+              <div key={o.key || i} style={{ whiteSpace: 'nowrap' }}>
+                <span>{o.date}</span>
+                <span style={{ color: '#8a95ab', fontSize: 11, marginLeft: 4 }}>剩{Math.round((o.remain ?? o.qty) * 100) / 100}</span>
+              </div>
+            ))}
+          </div>
+        );
+      },
+    },
     { title: '计划数量', dataIndex: 'planQty', width: 84, align: 'right' },
     {
       title: '变更数量', dataIndex: 'changeQty', width: 82, align: 'right',

@@ -27,9 +27,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -152,16 +156,26 @@ public class KingdeeIntegrationService {
         try {
             String token = acquireToken();
             List<JsonNode> items = fetchAllWorkOrders(token);
+            // 物料编码 -> 物料名称，个别明细行物料名称为空时按物料编码补全
+            Map<String, String> materialNames = new HashMap<>();
+            for (JsonNode item : items) {
+                String code = clean(text(item, "FMaterialId.FNumber", "FMaterialNumber", "FNumber", "物料编码"));
+                String nm = clean(text(item, "FMaterialId.FName", "MaterialName", "FName", "物料名称"));
+                if (code != null && nm != null) materialNames.putIfAbsent(code, nm);
+            }
             total = items.size();
             for (JsonNode item : items) {
                 try {
-                    String action = upsertItem(item);
+                    String action = upsertItem(item, materialNames);
                     if ("inserted".equals(action)) inserted++;
                     else if ("updated".equals(action)) updated++;
                     else skipped++;
                 } catch (Exception ex) {
                     skipped++;
-                    log.warn("Kingdee work order row skipped: {}", ex.getMessage());
+                    String em = String.valueOf(ex.getMessage()).replace("\r", " ").replace("\n", " | ");
+                    if (em.length() > 800) em = em.substring(0, 800);
+                    log.warn("Kingdee work order row skipped: billNo=[{}] ext=[{}] err={}",
+                            text(item, "FBillNo", "BillNo", "orderNo", "工单号"), rowKey(item), em);
                 }
             }
             LocalDate rangeFrom = LocalDate.parse(settingService.get("kingdeeDateFrom", DEF_DATE_FROM).substring(0, 10));
@@ -170,8 +184,10 @@ public class KingdeeIntegrationService {
                     .eq(WorkOrder::getSource, "KINGDEE")
                     .isNotNull(WorkOrder::getOrderDate)
                     .and(w -> w.lt(WorkOrder::getOrderDate, rangeFrom).or().gt(WorkOrder::getOrderDate, rangeTo)));
+            int removedNonInjection = workOrderMapper.hardDeleteNonInjection();
             message = "金蝶工单同步完成：共 " + total + " 条，新增 " + inserted + " 条，更新 " + updated + " 条"
                     + (removed > 0 ? "，清理日期范围外旧工单 " + removed + " 条" : "")
+                    + (removedNonInjection > 0 ? "，物理删除非注塑工单 " + removedNonInjection + " 条" : "")
                     + (skipped > 0 ? "，跳过 " + skipped + " 条" : "");
             settingService.put("kingdeeLastSyncAt", LocalDateTime.now().format(MINUTE_FMT), "金蝶工单最近同步时间");
             settingService.put("kingdeeLastSyncMessage", message, "金蝶工单最近同步结果");
@@ -220,15 +236,16 @@ public class KingdeeIntegrationService {
 
     private List<JsonNode> fetchAllWorkOrders(String token) throws Exception {
         String path = workOrdersPath();
+        // 金蝶生产订单一张工单对应多行明细（每个物料/工段一行）：
+        // 注塑车间的每一行都单独作为一条工单拉取（同一工单号可出现多条），其它车间的明细不要
         List<JsonNode> all = new ArrayList<>();
-        java.util.Set<String> seenBills = new java.util.HashSet<>();
         String dateFrom = settingService.get("kingdeeDateFrom", DEF_DATE_FROM);
         String dateTo = settingService.get("kingdeeDateTo", DEF_DATE_TO);
         String fromIso = dateFrom.length() <= 10 ? dateFrom + "T00:00:00Z" : dateFrom;
         String toIso = dateTo.length() <= 10 ? dateTo + "T23:59:59Z" : dateTo;
         String cursor = null;
         int page = 0;
-        while (page < 500 && all.size() < 20000) {
+        while (page < 500 && all.size() < 60000) {
             Map<String, String> query = new LinkedHashMap<>();
             query.put("lastModifiedAtFrom", fromIso);
             query.put("lastModifiedAtTo", toIso);
@@ -238,23 +255,22 @@ public class KingdeeIntegrationService {
             JsonNode root = getJson(url, token);
             List<JsonNode> items = extractItems(root);
             if (items.isEmpty()) break;
-            boolean addedAny = false;
             for (JsonNode item : items) {
-                String billNo = text(item, "FBillNo", "BillNo", "orderNo", "工单号");
-                String key = billNo == null || billNo.isBlank() ? rowKey(item) : billNo.trim();
-                if (seenBills.add(key)) {
-                    all.add(item);
-                    addedAny = true;
-                    if (all.size() >= 20000) break;
-                }
+                if (isInjectionWorkshop(item)) all.add(item);
             }
-            if (all.size() >= 20000 || !addedAny) break;
             String next = extractNextCursor(root);
             if (next == null || next.equals(cursor)) break;
             cursor = next;
             page++;
         }
+        log.info("Kingdee work order rows pulled (workshop=注塑): {}", all.size());
         return all;
+    }
+
+    /** 只拉取工段/车间名称为注塑的金蝶生产工单 */
+    private boolean isInjectionWorkshop(JsonNode item) {
+        String workshop = clean(text(item, "FWorkShopID.FName", "FWorkShop", "F_Workshop", "FDeptId.FName", "车间"));
+        return workshop != null && workshop.contains("注塑");
     }
 
     private String extractNextCursor(JsonNode root) {
@@ -288,7 +304,7 @@ public class KingdeeIntegrationService {
         return keys;
     }
 
-    private String upsertItem(JsonNode item) {
+    private String upsertItem(JsonNode item, Map<String, String> materialNames) {
         String billNo = text(item, "FBillNo", "BillNo", "orderNo", "工单号");
         if (billNo == null || billNo.isBlank()) return "skipped";
         String fid = text(item, "FID", "FId", "Fid", "id");
@@ -299,12 +315,13 @@ public class KingdeeIntegrationService {
                 .eq(WorkOrder::getExternalId, externalId).last("LIMIT 1"));
         String orderNo = billNo;
         if (existing == null) {
-            List<WorkOrder> sameNo = workOrderMapper.selectList(Wrappers.<WorkOrder>lambdaQuery()
-                    .eq(WorkOrder::getOrderNo, billNo).last("LIMIT 2"));
-            if (sameNo.size() == 1 && (sameNo.get(0).getExternalId() == null || sameNo.get(0).getExternalId().isBlank())) {
-                existing = sameNo.get(0);
-            } else if (!sameNo.isEmpty() && sameNo.stream().anyMatch(r -> externalId.equals(r.getExternalId()))) {
-                existing = sameNo.stream().filter(r -> externalId.equals(r.getExternalId())).findFirst().orElse(null);
+            // 金蝶同一工单号可对应多条注塑明细行，只能按 externalId（FID:FRowId）唯一对应，不能按工单号兜底；
+            // 日期范围清理走的是逻辑删除，旧行仍在表里占着 external_id 唯一键：按 external_id 找到并恢复，再正常更新
+            WorkOrder softDeleted = workOrderMapper.selectAnyByExternalId(externalId);
+            if (softDeleted != null) {
+                workOrderMapper.restoreById(softDeleted.getId());
+                softDeleted.setDeleted(0);
+                existing = softDeleted;
             }
         }
         boolean creating = existing == null;
@@ -318,6 +335,7 @@ public class KingdeeIntegrationService {
         String name = clean(text(item, "FMaterialId.FName", "MaterialName", "FName", "物料名称"));
         String spec = clean(text(item, "FMaterialId.FSpecification", "FSpecification", "Specification", "规格型号"));
         String materialNo = clean(text(item, "FMaterialId.FNumber", "FMaterialNumber", "FNumber", "物料编码"));
+        if (name == null && materialNo != null && materialNames != null) name = materialNames.get(materialNo);
         String customer = clean(text(item, "FCustomerId.FName", "FCustId.FName", "FCustomer.FName", "CustomerName", "F_RJYW_Base_r7t.FName", "客户"));
         String mold = clean(text(item, "F_MJBH", "FMoldNo", "MoldNo", "模具编号"));
         String qty = text(item, "FQty", "Qty", "数量");
@@ -332,10 +350,13 @@ public class KingdeeIntegrationService {
         String process = workshop != null && !workshop.isBlank() ? ("车间 " + workshop) : text(item, "FProcess", "工艺");
 
         wo.setName(cut(name == null || name.isBlank() ? ("金蝶工单 " + billNo) : name, 128));
+        Integer cavities = extractCavities(item, name, spec);
+        if (cavities != null) wo.setCavities(cavities);
         wo.setModel(cut(spec == null ? "" : spec, 64));
         wo.setMaterial(cut(materialNo, 64));
         wo.setCustomer(cut(customer, 128));
-        wo.setMold(cut(mold, 64));
+        wo.setMold(mold == null ? "" : cut(mold, 500));
+        wo.setWorkshop(cut(workshop, 64));
         wo.setReqQty(decimal(qty));
         wo.setOrderDate(parseDate(dateStr));
         wo.setSales(cut(sales, 64));
@@ -360,6 +381,44 @@ public class KingdeeIntegrationService {
         if (remark.length() > 0) wo.setRemark(cut(remark.toString(), 500));
         if (creating) workOrderMapper.insert(wo); else workOrderMapper.updateById(wo);
         return creating ? "inserted" : "updated";
+    }
+
+    /**
+     * 模穴数：优先读取金蝶工单中的模穴数字段（字段名以集成中心实际返回为准），
+     * 没有该字段时尝试从产品名称/规格中的“N穴 / 1出N”解析；仍取不到返回 null（不写死 1）。
+     */
+    private Integer extractCavities(JsonNode item, String name, String spec) {
+        String raw = text(item, "FCavity", "FCavities", "F_Cavity", "F_CavityCount", "FCavityCount",
+                "FMoldCavities", "FMouldCavities", "F_MouldCavity", "FMoldCavityQty", "F_MJXS", "FMJXS",
+                "F模穴数", "F穴数", "F_CavityNum", "F_CavityQty");
+        Integer fromField = parseCavity(raw);
+        if (fromField != null) return fromField;
+        for (String txt : new String[]{name, spec}) {
+            if (txt == null || txt.isBlank()) continue;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*穴").matcher(txt);
+            if (m.find()) {
+                Integer v = parseCavity(m.group(1));
+                if (v != null) return v;
+            }
+            m = java.util.regex.Pattern.compile("1\\s*出\\s*(\\d+)").matcher(txt);
+            if (m.find()) {
+                Integer v = parseCavity(m.group(1));
+                if (v != null) return v;
+            }
+        }
+        return null;
+    }
+
+    private Integer parseCavity(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            String s = raw.trim();
+            if (s.endsWith(".0")) s = s.substring(0, s.length() - 2);
+            int v = Integer.parseInt(s);
+            return v > 0 && v <= 128 ? v : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private String mapStatus(String statusCode, String docStatus) {

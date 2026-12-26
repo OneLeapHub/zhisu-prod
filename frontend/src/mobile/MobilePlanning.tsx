@@ -11,8 +11,8 @@ import { api } from '../api/client';
 import type { PlanItem, PlanWo, ProductionPlan } from '../types';
 import { num } from '../utils/format';
 import { clearRevokedDraft, readRevokedDraft } from '../utils/revokedDraft';
+import { MACHINES } from '../utils/machines';
 
-const MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
 const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
 const STATUS_CLASS: Record<string, string> = {
   '生产': 'st-green', '流水线': 'st-blue', '待调机': 'st-amber', '待换模': 'st-orange',
@@ -22,6 +22,10 @@ const STATUS_CLASS: Record<string, string> = {
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 const newRowId = () => `pi_${Date.now().toString(36)}${Math.floor(Math.random() * 10000)}`;
+// 同一金蝶工单号在注塑车间有多条注塑件工单，用工单行 id（或 工单号+物料+名称）区分每一行
+const woRowKey = (w: PlanWo) => (w.id != null ? `pwo_${w.id}` : `${w.planWoNo}__${w.material || ''}__${w.name || ''}`);
+const draftKeyOf = (d: { woId?: string; woNo?: string; material?: string; name?: string }) =>
+  d.woId && d.woId.startsWith('pwo_') ? d.woId : `${d.woNo || ''}__${d.material || ''}__${d.name || ''}`;
 
 export default function MobilePlanning() {
   const navigate = useNavigate();
@@ -106,7 +110,8 @@ export default function MobilePlanning() {
     return () => { document.body.style.overflow = prev; };
   }, [sheetOpen]);
 
-  const draftWoSet = useMemo(() => new Set(draft.map((d) => d.woNo).filter(Boolean)), [draft]);
+  const draftWoSet = useMemo(() => new Set(draft.filter((d) => d.woNo).map((d) => draftKeyOf(d))), [draft]);
+  const isWoAdded = (w: PlanWo) => draftWoSet.has(woRowKey(w)) || draftWoSet.has(`${w.planWoNo}__${w.material || ''}__${w.name || ''}`);
   const filteredWos = useMemo(() => {
     const kw = woKeyword.trim().toLowerCase();
     return planWos.filter((wo) => {
@@ -190,13 +195,13 @@ export default function MobilePlanning() {
   };
 
   const addToDraft = (wo: PlanWo, sourceEl?: HTMLElement | null) => {
-    if (draftWoSet.has(wo.planWoNo)) {
+    if (isWoAdded(wo)) {
       message.info('该工单已在编制计划中');
       return;
     }
     const item: PlanItem = {
       rowId: newRowId(),
-      woId: wo.planWoNo,
+      woId: woRowKey(wo),
       woNo: wo.planWoNo,
       machine: '未分配',
       machineState: '待调机',
@@ -213,7 +218,7 @@ export default function MobilePlanning() {
       customer: wo.customer,
       mold: wo.mold,
       process: wo.process,
-      remark: wo.planRemark || wo.remark || '',
+      remark: '',
       planStatus: '草稿',
     };
     setDraft((prev) => [...prev, item]);
@@ -224,8 +229,10 @@ export default function MobilePlanning() {
     if (navigator.vibrate) navigator.vibrate(15);
   };
 
-  const removeWo = (woNo: string) => {
-    const next = draft.filter((it) => it.woNo !== woNo);
+  const removeWo = (wo: PlanWo) => {
+    const key = woRowKey(wo);
+    const next = draft.filter((it) => !(it.woId === key || draftKeyOf(it) === key
+      || (it.woNo === wo.planWoNo && it.name === wo.name && it.material === wo.material)));
     setDraft(next);
     if (!next.length) { clearRevokedDraft(date); setRevokedNo(''); }
     message.info('已移出编制计划');
@@ -424,10 +431,10 @@ export default function MobilePlanning() {
           ) : (
             <div className="m-wo-rows">
               {visibleWos.map((wo) => {
-                const added = draftWoSet.has(wo.planWoNo);
+                const added = isWoAdded(wo);
                 return (
                   <div
-                    key={wo.planWoNo}
+                    key={woRowKey(wo)}
                     className={`m-wo-row ${added ? 'added' : ''}`}
                     onClick={(e) => { if (!added) addToDraft(wo, e.currentTarget); }}
                   >
@@ -459,7 +466,7 @@ export default function MobilePlanning() {
                       aria-label={added ? `移出 ${wo.planWoNo}` : `加入 ${wo.planWoNo}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (added) removeWo(wo.planWoNo);
+                        if (added) removeWo(wo);
                         else addToDraft(wo, e.currentTarget);
                       }}
                     >
@@ -586,7 +593,7 @@ export default function MobilePlanning() {
                           />
                         </label>
                         <label className="full">
-                          <span>计划备注</span>
+                          <span>备注</span>
                           <input
                             value={it.remark || ''}
                             placeholder="选填，如：优先排产 / 等料"
@@ -673,7 +680,7 @@ export default function MobilePlanning() {
                 <div className="m-detail-kicker">工单详情 · 来源：金蝶云星空</div>
                 <div className="m-detail-title">
                   <h3>{detailWo.planWoNo}</h3>
-                  {draftWoSet.has(detailWo.planWoNo)
+                  {isWoAdded(detailWo)
                     ? <span className="m-chip amber">已加入编制计划</span>
                     : <span className="m-chip blue">待排产</span>}
                 </div>
@@ -698,19 +705,19 @@ export default function MobilePlanning() {
                 <div className="d-f"><label>穴数</label><div className="v">{detailWo.cavities}</div></div>
               )}
               <div className="d-f span2">
-                <label>计划备注</label>
+                <label>备注</label>
                 <div className={`v ${detailWo.planRemark ? '' : 'muted'}`}>{detailWo.planRemark || '无'}</div>
               </div>
               <div className="d-f"><label>开工日期</label><div className="v">{detailWo.startDate || '—'}</div></div>
               <div className="d-f"><label>下达日期</label><div className="v">{detailWo.releaseDate || '—'}</div></div>
             </div>
             <div className="m-detail-foot">
-              {draftWoSet.has(detailWo.planWoNo) ? (
+              {isWoAdded(detailWo) ? (
                 <>
                   <button
                     type="button"
                     className="m-btn-line danger"
-                    onClick={() => { removeWo(detailWo.planWoNo); }}
+                    onClick={() => { removeWo(detailWo); }}
                   >
                     移出编制计划
                   </button>

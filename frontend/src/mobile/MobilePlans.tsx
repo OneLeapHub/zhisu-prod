@@ -93,7 +93,8 @@ export default function MobilePlans() {
     setDetailLoading(true);
     try {
       const list = await api.get<PlanWo[]>('/plan-work-orders', { params: { keyword: item.woNo } }).catch(() => [] as PlanWo[]);
-      setDetailWo((list || []).find((w) => w.planWoNo === item.woNo) || null);
+      setDetailWo((list || []).find((w) => w.planWoNo === item.woNo && w.name === item.name && w.material === item.material)
+        || (list || []).find((w) => w.planWoNo === item.woNo) || null);
     } finally {
       setDetailLoading(false);
     }
@@ -445,7 +446,7 @@ export default function MobilePlans() {
                 <div className="d-f"><label>开工日期</label><div className="v">{detailWo?.startDate || detailItem.startDate || '—'}</div></div>
                 <div className="d-f"><label>下达日期</label><div className="v">{detailWo?.releaseDate || detailItem.releaseDate || '—'}</div></div>
                 <div className="d-f span2"><label>工单备注</label><div className={`v ${detailWo?.remark ? '' : 'muted'}`}>{prettyRemark(detailWo?.remark) || '无'}</div></div>
-                <div className="d-f span2"><label>计划备注</label><div className={`v ${detailItem.remark ? '' : 'muted'}`}>{prettyRemark(detailItem.remark || detailWo?.planRemark) || '无'}</div></div>
+                <div className="d-f span2"><label>备注</label><div className={`v ${detailItem.remark ? '' : 'muted'}`}>{prettyRemark(detailItem.remark || detailWo?.planRemark) || '无'}</div></div>
                 <div className="d-f"><label>计划单号</label><div className="v">{plan?.planNo || '—'}</div></div>
                 <div className="d-f"><label>发布时间</label><div className="v">{fmtDateTime(plan?.publishedAt)}</div></div>
               </div>

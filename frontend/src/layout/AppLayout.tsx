@@ -50,7 +50,10 @@ function DesktopLayout() {
   const isEmployee = hasRole('EMPLOYEE');
   const isManager = hasRole('MANAGER');
   const isViewer = hasRole('VIEWER');
-  const menuItems: any[] = isEmployee ? [
+  const isSales = hasRole('SALES');
+  const menuItems: any[] = isSales ? [
+    { key: '/reports', icon: <BarChartOutlined />, label: '生产报表' },
+  ] : isEmployee ? [
     { key: '/employee', icon: <FormOutlined />, label: '注塑报工' },
   ] : isManager ? [
     { key: '/injection-reports', icon: <FileTextOutlined />, label: '注塑报工管理' },

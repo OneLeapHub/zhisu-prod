@@ -25,7 +25,7 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class HubIdentityService {
-    public static final Set<String> APP_ROLES = Set.of("SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE", "VIEWER");
+    public static final Set<String> APP_ROLES = Set.of("SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE", "VIEWER", "SALES");
     private static final String ACTIVE = "active";
 
     private final HubJwtVerifier jwtVerifier;
@@ -33,6 +33,9 @@ public class HubIdentityService {
     private final IntegrationIdentityMapper identityMapper;
     private final SettingService settingService;
     private final FeishuEmployeeArchiveService employeeArchiveService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.hub.client-id:injection-statistics-mes}")
+    private String hubClientId;
 
     public static String roleLabel(String role) {
         if (role == null) return "";
@@ -43,6 +46,7 @@ public class HubIdentityService {
             case "ADMIN" -> "系统管理员";
             case "EMPLOYEE" -> "车间员工";
             case "VIEWER" -> "只读观察员";
+            case "SALES" -> "销售";
             default -> role;
         };
     }
@@ -64,6 +68,7 @@ public class HubIdentityService {
             String title = nz(p.title);
             if (title.contains("主管")) return "SUPERVISOR";
             if (title.contains("统计")) return "STAT";
+            if (title.contains("销售")) return "SALES";
             if (title.contains("经理") || title.contains("管理员")) return "MANAGER";
             return "EMPLOYEE";
         }
@@ -89,20 +94,27 @@ public class HubIdentityService {
         }
         HubClient.RedeemResult redeemed = hubClient.redeemTicket(ticket);
         if (redeemed.sys() != null && !redeemed.sys().isBlank()
-                && !hubClientClientId().equals(redeemed.sys())) {
+                && !hubClientId.equals(redeemed.sys())) {
             throw new HubClient.HubApiException(400, "AUTH-1001", "票据不属于本系统");
         }
         if (claims.sub() != null && !claims.sub().isBlank()
                 && !claims.sub().equals(redeemed.sub())) {
             throw new HubClient.HubApiException(400, "AUTH-1001", "票据身份不一致");
         }
+        // 核心原则：claim 里的 sub 就是 identity_key，直接作为本地用户主键，不另起用户名/工号主键
+        String identityKey = claims.sub();
         HubClient.Profile profile;
         try {
-            profile = hubClient.getProfile(redeemed.sub());
+            profile = hubClient.getProfile(identityKey);
         } catch (HubClient.HubApiException e) {
-            if (e.getStatus() == 404) freezeIdentity(redeemed.sub());
+            if (e.getStatus() == 404) freezeIdentity(identityKey);
             throw e;
         }
+        if (profile.identityKey != null && !profile.identityKey.isBlank()
+                && !identityKey.equals(profile.identityKey)) {
+            throw new HubClient.HubApiException(400, "AUTH-1001", "账号画像与票据身份不一致");
+        }
+        profile.identityKey = identityKey;
         IntegrationIdentity identity = applyProfile(profile, true);
         if (identity == null) {
             throw new HubClient.HubApiException(403, "AUTH-1004", "该账号无应用内角色映射");
@@ -110,10 +122,6 @@ public class HubIdentityService {
         // 触发 1：登录单拉映射后回传角色全量快照
         reportRolesQuietly();
         return identity;
-    }
-
-    private String hubClientClientId() {
-        return "injection-statistics-mes";
     }
 
     private record JsonNodeClaims(String sub, String jti, String sys) {}

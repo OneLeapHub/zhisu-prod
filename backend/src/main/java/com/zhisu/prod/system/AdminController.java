@@ -8,6 +8,7 @@ import com.zhisu.prod.auth.SysUserMapper;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
 import com.zhisu.prod.integration.HubIdentityService;
+import com.zhisu.prod.integration.IntegrationIdentityMapper;
 import com.zhisu.prod.order.WorkOrder;
 import com.zhisu.prod.order.WorkOrderMapper;
 import com.zhisu.prod.sync.SyncLog;
@@ -41,6 +42,7 @@ public class AdminController {
     private final ArchiveRecordMapper archiveRecordMapper;
     private final WorkOrderMapper workOrderMapper;
     private final HubIdentityService hubIdentityService;
+    private final IntegrationIdentityMapper integrationIdentityMapper;
 
     @Value("${app.business-date:2026-12-22}")
     private String defaultBusinessDate;
@@ -51,7 +53,7 @@ public class AdminController {
     @Value("${app.feishu.app-secret:}")
     private String feishuAppSecret;
 
-    private static final Set<String> ROLES = Set.of("SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE");
+    private static final Set<String> ROLES = Set.of("SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE", "VIEWER", "SALES");
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     @Data
@@ -84,7 +86,7 @@ public class AdminController {
         result.put("totalUsers", total);
         result.put("activeUsers", active);
         Map<String, Long> roleCounts = new LinkedHashMap<>();
-        for (String role : new String[]{"SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE"}) {
+        for (String role : new String[]{"SUPERVISOR", "STAT", "MANAGER", "ADMIN", "EMPLOYEE", "VIEWER", "SALES"}) {
             roleCounts.put(role, userMapper.selectCount(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getRole, role)));
         }
         result.put("roleCounts", roleCounts);
@@ -129,6 +131,10 @@ public class AdminController {
         if (password.length() < 6) throw new BusinessException("密码长度不能少于 6 位");
         if (userMapper.selectCount(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, username)) > 0) {
             throw new BusinessException("用户名已存在");
+        }
+        // identity_key 是集成中心身份的唯一主键，禁止在本地账号表另起同名主键
+        if (integrationIdentityMapper.selectById(username) != null) {
+            throw new BusinessException("该标识是集成中心身份主键，不能另建本地账号");
         }
         SysUser user = new SysUser();
         user.setUsername(username);
@@ -329,6 +335,8 @@ public class AdminController {
             case "MANAGER" -> "管理员";
             case "ADMIN" -> "系统管理员";
             case "EMPLOYEE" -> "车间员工";
+            case "VIEWER" -> "只读观察员";
+            case "SALES" -> "销售";
             default -> role;
         };
     }

@@ -16,6 +16,8 @@ public class PlanWorkOrder {
     @TableId(type = IdType.AUTO)
     private Long id;
     private String planWoNo;
+    /** 对应金蝶工单明细行标识（work_order.external_id） */
+    private String externalId;
     private String name;
     private String material;
     private String finished;
@@ -26,6 +28,7 @@ public class PlanWorkOrder {
     private String sales;
     private String customer;
     private String mold;
+    private String workshop;
     private String process;
     private String remark;
     private Integer cavities;

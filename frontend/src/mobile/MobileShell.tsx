@@ -76,8 +76,11 @@ export default function MobileShell() {
   const isEmployee = user?.role === 'EMPLOYEE';
   const isSupervisor = user?.role === 'SUPERVISOR';
   const isStat = user?.role === 'STAT';
-  const homePath = isSupervisor ? '/plans' : isStat ? '/worklogs' : '/dashboard';
-  const allItems: NavItem[] = isEmployee
+  const isSales = user?.role === 'SALES';
+  const homePath = isSupervisor ? '/plans' : isStat ? '/worklogs' : isSales ? '/reports' : '/dashboard';
+  const allItems: NavItem[] = isSales
+    ? [{ key: '/reports', label: '生产报表', icon: <BarChartOutlined /> }]
+    : isEmployee
     ? [{ key: '/employee', label: '注塑报工', icon: <FormOutlined /> }]
     : [
     { key: '/dashboard', label: '工作台', icon: <AppstoreOutlined /> },
@@ -100,6 +103,9 @@ export default function MobileShell() {
   );
 
   const tabs = useMemo(() => {
+    if (isSales) {
+      return [{ key: '/reports', label: '生产报表', icon: <BarChartOutlined /> }];
+    }
     if (isEmployee) {
       return [
         { key: '/employee', label: '注塑报工', icon: <FormOutlined /> },

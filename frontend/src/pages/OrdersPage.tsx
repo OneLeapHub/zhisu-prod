@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Button, Table, Tag, Space, Input, Select, Modal, Form, DatePicker, InputNumber,
-  Popconfirm, message, Empty, Segmented, Tooltip,
+  Popconfirm, message, Empty, Segmented, Tooltip, Descriptions,
 } from 'antd';
 import { PlusOutlined, SyncOutlined, ReloadOutlined, DownloadOutlined, PlayCircleOutlined, CheckCircleOutlined, ApiOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -36,6 +36,7 @@ export default function OrdersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<WorkOrder | null>(null);
   const [readonly, setReadonly] = useState(false);
+  const [detailRow, setDetailRow] = useState<WorkOrder | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   const [kdOpen, setKdOpen] = useState(false);
@@ -269,7 +270,29 @@ export default function OrdersPage() {
           locale={{ emptyText: <Empty description="暂无工单" /> }}
           scroll={{ x: 1620 }}
           columns={[
-            { title: '工单号', dataIndex: 'orderNo', width: 210, fixed: 'left', ellipsis: true },
+            {
+              title: '工单号', dataIndex: 'orderNo', width: 210, fixed: 'left', ellipsis: true,
+              render: (v: string, r: WorkOrder) => (
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ padding: 0, fontWeight: 600 }}
+                  title="点击查看工单详情"
+                  onClick={async () => {
+                    if (r.id) {
+                      try {
+                        const d = await api.get<WorkOrder>(`/work-orders/${r.id}`);
+                        setDetailRow(d || r);
+                        return;
+                      } catch { /* 回退用行数据 */ }
+                    }
+                    setDetailRow(r);
+                  }}
+                >
+                  {v}
+                </Button>
+              ),
+            },
             { title: '产品名称', dataIndex: 'name', width: 220, render: (v) => <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{v}</span> },
             { title: '物料规格', dataIndex: 'model', width: 110, ellipsis: true },
             { title: '原料', dataIndex: 'material', width: 120, ellipsis: true },
@@ -314,6 +337,36 @@ export default function OrdersPage() {
       </div>
 
       <Modal
+        title={`工单详情${detailRow?.orderNo ? ` · ${detailRow.orderNo}` : ''}`}
+        open={!!detailRow}
+        onCancel={() => setDetailRow(null)}
+        footer={<Button onClick={() => setDetailRow(null)}>关闭</Button>}
+        width={760}
+      >
+        {detailRow && (
+          <Descriptions bordered size="small" column={2} styles={{ label: { width: 104 } }}>
+            <Descriptions.Item label="工单号">{detailRow.orderNo || '—'}</Descriptions.Item>
+            <Descriptions.Item label="状态"><Tag color={STATUS_COLOR[detailRow.status || ''] || 'default'}>{detailRow.status || '—'}</Tag></Descriptions.Item>
+            <Descriptions.Item label="产品名称" span={2}>{detailRow.name || '—'}</Descriptions.Item>
+            <Descriptions.Item label="物料编码">{detailRow.material || '—'}</Descriptions.Item>
+            <Descriptions.Item label="规格">{detailRow.model || '—'}</Descriptions.Item>
+            <Descriptions.Item label="模具编号">{detailRow.mold || '—'}</Descriptions.Item>
+            <Descriptions.Item label="模穴数">{detailRow.cavities ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="需求数量">{detailRow.reqQty ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="客户" span={2}>{detailRow.customer || '—'}</Descriptions.Item>
+            <Descriptions.Item label="生产车间">{detailRow.workshop || '—'}</Descriptions.Item>
+            <Descriptions.Item label="工艺">{detailRow.process || '—'}</Descriptions.Item>
+            <Descriptions.Item label="下达日期">{fmtDate(detailRow.orderDate)}</Descriptions.Item>
+            <Descriptions.Item label="实际开工日期">{fmtDate(detailRow.actualStartDate || detailRow.startDate)}</Descriptions.Item>
+            <Descriptions.Item label="完工日期">{fmtDate(detailRow.finishDate)}</Descriptions.Item>
+            <Descriptions.Item label="销售">{detailRow.sales || '—'}</Descriptions.Item>
+            <Descriptions.Item label="工单备注" span={2}>{detailRow.remark || '—'}</Descriptions.Item>
+            <Descriptions.Item label="备注" span={2}>{detailRow.planRemark || '—'}</Descriptions.Item>
+          </Descriptions>
+        )}
+      </Modal>
+
+      <Modal
         title={readonly ? '查看工单' : editing ? `编辑工单 · ${editing.orderNo}` : '新增工单'}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
@@ -349,15 +402,18 @@ export default function OrdersPage() {
             <Form.Item name="orderDate" label="下达日期">
               <DatePicker style={{ width: '100%' }} />
             </Form.Item>
+            <Form.Item name="cavities" label="模穴数">
+              <InputNumber style={{ width: '100%' }} min={1} max={128} placeholder="如 1 / 2 / 4" />
+            </Form.Item>
             <Form.Item name="sales" label="销售">
               <Input placeholder="销售姓名" />
             </Form.Item>
           </div>
-          <Form.Item name="remark" label="备注">
+          <Form.Item name="remark" label="工单备注">
             <Input.TextArea rows={2} placeholder="工单备注" />
           </Form.Item>
-          <Form.Item name="planRemark" label="计划备注">
-            <Input.TextArea rows={2} placeholder="计划备注，如：优先排产 / 等料 / 换模后生产" />
+          <Form.Item name="planRemark" label="备注">
+            <Input.TextArea rows={2} placeholder="系统备注，如：优先排产 / 等料 / 换模后生产" />
           </Form.Item>
         </Form>
       </Modal>

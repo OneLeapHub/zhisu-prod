@@ -9,8 +9,8 @@ import dayjs from 'dayjs';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import type { ProductionPlan, WorkLogRow } from '../types';
+import { MACHINES } from '../utils/machines';
 
-const MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
 const STATES = ['生产', '流水线', '待调机', '待换模', '待换状态', '待计划', '待人', '修模', '修模堵孔飞边', '修模前膜热流道'];
 
 export default function MobileWorkLogs() {

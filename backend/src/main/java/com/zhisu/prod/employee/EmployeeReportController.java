@@ -6,6 +6,8 @@ import com.zhisu.prod.auth.SysUser;
 import com.zhisu.prod.auth.SysUserMapper;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
+import com.zhisu.prod.integration.HubIdentityService;
+import com.zhisu.prod.integration.IntegrationIdentity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,6 +31,7 @@ public class EmployeeReportController {
     private static final Set<String> ALLOWED_STATUS = Set.of("草稿", "已提交");
     private final EmployeeInjectionReportMapper mapper;
     private final SysUserMapper userMapper;
+    private final HubIdentityService hubIdentityService;
 
     @GetMapping("/my")
     @PreAuthorize("hasAnyRole('EMPLOYEE','STAT','SUPERVISOR','ADMIN')")
@@ -47,8 +50,16 @@ public class EmployeeReportController {
     @Transactional
     public ApiResponse<Map<String, Object>> save(@RequestBody Map<String, Object> body) {
         String username = currentUsername();
-        SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, username));
-        if (user == null) throw new BusinessException(401, "用户不存在");
+        // 集成中心身份以 identity_key 为主键，不要求在本地账号表里另建账号
+        String displayName = null;
+        IntegrationIdentity hubIdentity = hubIdentityService.findActive(username);
+        if (hubIdentity != null) {
+            displayName = hubIdentity.getDisplayName();
+        } else {
+            SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, username));
+            if (user == null) throw new BusinessException(401, "用户不存在");
+            displayName = user.getDisplayName();
+        }
         String status = text(body.get("status"), "草稿");
         if (!ALLOWED_STATUS.contains(status)) throw new BusinessException("不支持的报工状态");
         String operator = text(body.get("operator"), "").trim();
@@ -94,7 +105,7 @@ public class EmployeeReportController {
         if (creating) entity = new EmployeeInjectionReport();
         entity.setWorkDate(workDate);
         entity.setEmployeeUsername(username);
-        entity.setEmployeeName(user.getDisplayName());
+        entity.setEmployeeName(displayName);
         entity.setOperator(operator);
         entity.setMachine(machine);
         entity.setMachineCode(text(body.get("machineCode"), "").trim());

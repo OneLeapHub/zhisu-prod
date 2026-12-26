@@ -27,7 +27,8 @@ public class PlanWorkOrderController {
                 .orderByDesc(PlanWorkOrder::getStartDate).orderByDesc(PlanWorkOrder::getId);
         if (keyword != null && !keyword.isBlank()) {
             query.and(w -> w.like(PlanWorkOrder::getPlanWoNo, keyword).or().like(PlanWorkOrder::getName, keyword)
-                    .or().like(PlanWorkOrder::getCustomer, keyword));
+                    .or().like(PlanWorkOrder::getCustomer, keyword).or().like(PlanWorkOrder::getMaterial, keyword)
+                    .or().like(PlanWorkOrder::getSpec, keyword).or().like(PlanWorkOrder::getMold, keyword));
         }
         return ApiResponse.ok(mapper.selectList(query));
     }

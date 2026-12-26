@@ -1,0 +1,9 @@
+{
+  "name": "zhisu-prod",
+  "version": "1.0.0",
+  "private": true,
+  "description": "注塑车间生产管理系统（zhisu-prod）",
+  "scripts": {
+    "check:hub": "node contracts/check-hub.mjs"
+  }
+}

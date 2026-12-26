@@ -9,8 +9,9 @@ import {
 import dayjs from 'dayjs';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
+import { MACHINES } from '../utils/machines';
 
-const DEFAULT_MACHINES = ['38#', '39#', '40#', '41#', '42#', '43#', '45#', '流水线'];
+const DEFAULT_MACHINES = MACHINES;
 const MACHINE_STORE_KEY = 'zhisu_employee_machines';
 const OPERATION_METHODS = ['自动', '半自动', '手动'];
 const SHIFTS = ['白班', '夜班'];

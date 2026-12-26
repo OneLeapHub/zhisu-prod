@@ -61,7 +61,8 @@ export default function PlansPage() {
         api.get<PlanWo[]>('/plan-work-orders', { params: { keyword: item.woNo } }).catch(() => [] as PlanWo[]),
         api.get<QtyChange[]>(`/production-plans/by-date/${date}/items/${item.rowId}/qty-changes`).catch(() => [] as QtyChange[]),
       ]);
-      setDetailWo((list || []).find((w) => w.planWoNo === item.woNo) || null);
+      setDetailWo((list || []).find((w) => w.planWoNo === item.woNo && w.name === item.name && w.material === item.material)
+        || (list || []).find((w) => w.planWoNo === item.woNo) || null);
       setDetailChanges([...(changes || [])].sort((a, b) => (a.id || 0) - (b.id || 0)));
     } finally {
       setDetailLoading(false);
@@ -376,7 +377,7 @@ export default function PlansPage() {
                 <Descriptions.Item label="开工日期">{detailWo?.startDate || detailItem.startDate || '—'}</Descriptions.Item>
                 <Descriptions.Item label="下达日期">{detailWo?.releaseDate || detailItem.releaseDate || '—'}</Descriptions.Item>
                 <Descriptions.Item label="工单备注">{detailWo?.remark || '—'}</Descriptions.Item>
-                <Descriptions.Item label="计划备注" span={2}>{detailItem.remark || detailWo?.planRemark || '—'}</Descriptions.Item>
+                <Descriptions.Item label="备注" span={2}>{detailItem.remark || detailWo?.planRemark || '—'}</Descriptions.Item>
               </Descriptions>
 
               <div style={{ fontWeight: 700, margin: '16px 0 8px', color: '#1f3a52' }}>当前排产信息</div>

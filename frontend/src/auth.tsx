@@ -65,4 +65,5 @@ export const ROLE_LABEL: Record<string, string> = {
   ADMIN: '系统管理员',
   EMPLOYEE: '车间员工',
   VIEWER: '只读观察员',
+  SALES: '销售',
 };

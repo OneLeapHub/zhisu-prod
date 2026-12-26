@@ -35,23 +35,23 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             try {
                 Claims claims = jwtService.parse(header.substring(7));
                 String subject = claims.getSubject();
-                SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
-                        .eq(SysUser::getUsername, subject).eq(SysUser::getStatus, 1));
-                if (user != null) {
+                // 集成中心身份优先：subject 即 identity_key（本地用户主键），每日全量/停用后 active=0 会在此被冻结
+                IntegrationIdentity identity = hubIdentityService.findActive(subject);
+                if (identity != null) {
                     var auth = new UsernamePasswordAuthenticationToken(
-                            user.getUsername(), null,
-                            List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole())));
+                            identity.getIdentityKey(), null,
+                            List.of(new SimpleGrantedAuthority("ROLE_" + identity.getLocalRole())));
                     SecurityContextHolder.getContext().setAuthentication(auth);
-                    request.setAttribute("displayName", user.getDisplayName());
+                    request.setAttribute("displayName", identity.getDisplayName());
                 } else {
-                    // 集成中心会话：subject 即 identity_key，每日全量/停用后 active=0 会在此被冻结
-                    IntegrationIdentity identity = hubIdentityService.findActive(subject);
-                    if (identity != null) {
+                    SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
+                            .eq(SysUser::getUsername, subject).eq(SysUser::getStatus, 1));
+                    if (user != null) {
                         var auth = new UsernamePasswordAuthenticationToken(
-                                identity.getIdentityKey(), null,
-                                List.of(new SimpleGrantedAuthority("ROLE_" + identity.getLocalRole())));
+                                user.getUsername(), null,
+                                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole())));
                         SecurityContextHolder.getContext().setAuthentication(auth);
-                        request.setAttribute("displayName", identity.getDisplayName());
+                        request.setAttribute("displayName", user.getDisplayName());
                     }
                 }
             } catch (Exception ignored) {

@@ -260,11 +260,11 @@ export default function MobileOrders() {
             </label>
           </div>
           <label>
-            <span>备注</span>
+            <span>工单备注</span>
             <Input size="large" value={form.remark} placeholder="工单备注（选填）" onChange={(e) => setForm({ ...form, remark: e.target.value })} />
           </label>
           <label>
-            <span>计划备注</span>
+            <span>备注</span>
             <Input size="large" value={form.planRemark} placeholder="如：优先排产 / 等料" onChange={(e) => setForm({ ...form, planRemark: e.target.value })} />
           </label>
           <button type="button" className="m-primary-btn full" disabled={saving} onClick={createOrder}>

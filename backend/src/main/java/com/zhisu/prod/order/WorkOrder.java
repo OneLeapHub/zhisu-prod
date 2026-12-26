@@ -19,6 +19,8 @@ public class WorkOrder {
     private String orderNo;
     private String customer;
     private String mold;
+    /** 生产车间（金蝶工单 FWorkShopID.FName，多明细行时优先取注塑车间行） */
+    private String workshop;
     private String material;
     private String name;
     private String model;
@@ -33,6 +35,8 @@ public class WorkOrder {
     private String status;
     private String sales;
     private String process;
+    /** 模穴数：优先取金蝶工单模穴数字段，取不到时可在工单管理手工维护 */
+    private Integer cavities;
     private String remark;
     private String planRemark;
     private String source;

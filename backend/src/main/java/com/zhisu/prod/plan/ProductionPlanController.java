@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.zhisu.prod.common.ApiResponse;
 import com.zhisu.prod.common.BusinessException;
 import com.zhisu.prod.report.ReportBuilderService;
+import com.zhisu.prod.worklog.WorkLog;
+import com.zhisu.prod.worklog.WorkLogMapper;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,6 +28,8 @@ public class ProductionPlanController {
     private final PlanItemMapper itemMapper;
     private final PlanQtyChangeMapper changeMapper;
     private final ReportBuilderService reportBuilderService;
+    private final PlanWorkOrderSyncService planWorkOrderSyncService;
+    private final WorkLogMapper workLogMapper;
 
     @Value("${app.business-date:2026-12-22}")
     private String businessDate;
@@ -34,6 +38,23 @@ public class ProductionPlanController {
     public static class PublishRequest {
         private LocalDate planDate;
         private List<PlanItem> items;
+        /** 排产编制草稿里通过「改量」产生但尚未留痕的数量变更，随计划发布一并写入变更记录 */
+        private List<QtyChangeInput> qtyChanges;
+    }
+
+    @Data
+    public static class QtyChangeInput {
+        private String rowId;
+        private String woNo;
+        private String productName;
+        private String machine;
+        private BigDecimal beforeQty;
+        private BigDecimal deltaQty;
+        private String reason;
+        private String remark;
+        private String basisType;
+        private String basisText;
+        private String basisImg;
     }
 
     @GetMapping
@@ -109,9 +130,100 @@ public class ProductionPlanController {
             item.setSortOrder(order++);
             itemMapper.insert(item);
         }
-        // 生产计划发布后自动生成/刷新当日生产报表草稿
+        if (req.getQtyChanges() != null) {
+            for (QtyChangeInput c : req.getQtyChanges()) {
+                if (c == null || c.getRowId() == null || c.getRowId().isBlank()) continue;
+                BigDecimal delta = c.getDeltaQty() == null ? BigDecimal.ZERO : c.getDeltaQty();
+                if (delta.compareTo(BigDecimal.ZERO) == 0) continue;
+                BigDecimal before = c.getBeforeQty() == null ? BigDecimal.ZERO : c.getBeforeQty();
+                BigDecimal after = before.add(delta);
+                if (after.compareTo(BigDecimal.ZERO) < 0) throw new BusinessException("变更后的数量不能小于 0");
+                String basisType = str(c.getBasisType());
+                String basisText = str(c.getBasisText());
+                String basisImg = str(c.getBasisImg());
+                if ("通知人".equals(basisType)) {
+                    if (basisText.isBlank()) throw new BusinessException("请填写变更依据通知人");
+                    basisImg = null;
+                } else if ("群消息截图".equals(basisType)) {
+                    if (basisImg.isBlank()) throw new BusinessException("请上传群消息截图");
+                    basisText = null;
+                }
+                PlanQtyChange change = new PlanQtyChange();
+                change.setPlanDate(req.getPlanDate());
+                change.setRowId(c.getRowId());
+                change.setWoNo(c.getWoNo());
+                change.setProductName(c.getProductName());
+                change.setMachine(c.getMachine());
+                change.setBeforeQty(before);
+                change.setDeltaQty(delta);
+                change.setAfterQty(after);
+                change.setReason(c.getReason());
+                change.setRemark(c.getRemark());
+                change.setBasisType(basisType);
+                change.setBasisText(basisText);
+                change.setBasisImg(basisImg);
+                change.setChangedBy(username);
+                change.setChangedAt(now);
+                changeMapper.insert(change);
+            }
+        }
+        // 已排入计划的工单 -> 生产中；其余可用工单 -> 待生产
+        planWorkOrderSyncService.refreshPublishedStatus();
+        // 发布的生产计划同步进入当日报工记录（未确认开工）和生产报表
+        syncWorkLogsFromPlan(req.getPlanDate(), req.getItems());
         reportBuilderService.generateDraft(req.getPlanDate());
         return ApiResponse.ok(toView(planMapper.selectById(plan.getId())));
+    }
+
+    /**
+     * 生产计划发布后自动写入当日报工记录：
+     * 计划明细按 机台+工单号 生成/更新报工行，保留已确认开工的时间与作业者；不删除报工表里已有的其他行。
+     */
+    private void syncWorkLogsFromPlan(LocalDate date, List<PlanItem> items) {
+        if (items == null || items.isEmpty()) return;
+        List<WorkLog> existing = workLogMapper.selectList(Wrappers.<WorkLog>lambdaQuery()
+                .eq(WorkLog::getLogDate, date)
+                .orderByAsc(WorkLog::getSortOrder).orderByAsc(WorkLog::getId));
+        int sort = existing.size();
+        Set<Long> usedIds = new HashSet<>();
+        for (PlanItem item : items) {
+            String machine = item.getMachine() == null ? "" : item.getMachine().trim();
+            String woNo = item.getWoNo() == null ? "" : item.getWoNo().trim();
+            String state = item.getMachineState() == null ? "" : item.getMachineState().trim();
+            if (machine.isBlank()) continue;
+            WorkLog target = null;
+            for (WorkLog row : existing) {
+                if (usedIds.contains(row.getId())) continue;
+                String rm = row.getMachine() == null ? "" : row.getMachine().trim();
+                String rw = row.getWoNo() == null ? "" : row.getWoNo().trim();
+                if (!rm.equals(machine)) continue;
+                if (!woNo.isBlank() && !rw.isBlank() && !rw.equals(woNo)) continue;
+                target = row;
+                break;
+            }
+            if (target != null) {
+                usedIds.add(target.getId());
+                target.setMachine(machine);
+                target.setState(state);
+                if (!woNo.isBlank()) target.setWoNo(woNo);
+                if (target.getStarted() == null) target.setStarted(0);
+                workLogMapper.updateById(target);
+            } else {
+                WorkLog row = new WorkLog();
+                row.setLogDate(date);
+                row.setRowKey("wl_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10));
+                row.setMachine(machine);
+                row.setState(state);
+                row.setOperator("");
+                row.setWoNo(woNo);
+                row.setStarted(0);
+                row.setStartTime("");
+                row.setSortOrder(sort++);
+                workLogMapper.insert(row);
+                existing.add(row);
+                usedIds.add(row.getId());
+            }
+        }
     }
 
     @PostMapping("/revoke-today")
@@ -126,6 +238,8 @@ public class ProductionPlanController {
             count = itemMapper.delete(Wrappers.<PlanItem>lambdaQuery().eq(PlanItem::getPlanId, plan.getId()));
             planMapper.deleteById(plan.getId());
         }
+        // 计划撤销后不再属于已发布计划，相关工单回到待生产
+        planWorkOrderSyncService.refreshPublishedStatus();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("revoked", true);
         result.put("date", d.toString());

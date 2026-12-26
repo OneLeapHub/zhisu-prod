@@ -31,6 +31,10 @@ public class AuthController {
     @Value("${app.hub.base-url:http://8.136.125.31:3100}")
     private String hubBaseUrl;
 
+    /** 飞书登录主入口开关：集成中心飞书 OAuth 已就绪，默认开启；需要临时关闭走账密兜底时设 FEISHU_LOGIN_ENABLED=false */
+    @Value("${app.auth.feishu-login-enabled:${FEISHU_LOGIN_ENABLED:true}}")
+    private boolean feishuLoginEnabled;
+
     @Data
     public static class LoginRequest {
         @NotBlank(message = "用户名不能为空")
@@ -57,10 +61,11 @@ public class AuthController {
     @GetMapping("/me")
     public ApiResponse<Map<String, Object>> me() {
         String username = String.valueOf(SecurityContextHolder.getContext().getAuthentication().getName());
-        SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, username));
-        if (user != null) return ApiResponse.ok(userView(user));
+        // 集成中心身份优先：identity_key 就是本地用户主键
         IntegrationIdentity identity = hubIdentityService.findActive(username);
         if (identity != null) return ApiResponse.ok(hubIdentityService.identityView(identity));
+        SysUser user = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, username));
+        if (user != null) return ApiResponse.ok(userView(user));
         throw new BusinessException(401, "用户不存在或已停用");
     }
 
@@ -71,8 +76,13 @@ public class AuthController {
         // 直接进入「集成中心 · 使用飞书登录」授权链路：未登录飞书时浏览器会跳到飞书授权页，
         // 授权完成回到集成中心首页，点本应用卡片由集成中心签发一次性票据并带 /#ticket= 打开本系统
         String url = base.isBlank() ? "" : base + "/api/v1/auth/feishu/start?next=%2F";
-        return ApiResponse.ok(Map.of("url", url, "configured", !url.isBlank(),
-                "fallbackHint", "请前往集成中心，使用飞书账号授权登录后点击本应用卡片进入（由集成中心签发一次性票据）"));
+        boolean configured = feishuLoginEnabled && !url.isBlank();
+        String hint = feishuLoginEnabled
+                ? "请前往集成中心，使用飞书账号授权登录后点击本应用卡片进入（由集成中心签发一次性票据）"
+                : "飞书登录凭据尚未配置，当前请使用账号密码登录；凭据到位并开启飞书登录后，此入口自动作为主入口";
+        return ApiResponse.ok(Map.of("url", url, "configured", configured,
+                "pendingCredentials", !feishuLoginEnabled,
+                "fallbackHint", hint));
     }
 
     @PostMapping("/feishu/callback")
