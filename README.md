@@ -111,6 +111,7 @@ curl -k https://localhost/healthz
 ```
 
 - 访问 `https://服务器IP`；Nginx 托管前端并代理 `/api/`、`/healthz`、`/actuator/`、`/swagger-ui/`。
+- 集成中心沙箱：代码推送到 `main` 分支后，由集成中心通过 webhook 自动部署，无需手动执行上述命令。
 - `backup` 容器立即备份一次并每 24 小时执行 `mysqldump` 到 `deploy/backups/`，自动删除 30 天前备份。
 - 异机拷贝在宿主机配置 crontab（需 SSH 免密）：
   `30 3 * * * cd /opt/zhisu && BACKUP_REMOTE=backup@192.168.1.20:/data/backups/zhisu/ sh deploy/backup-copy-remote.sh`
